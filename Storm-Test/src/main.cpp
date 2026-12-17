@@ -1,11 +1,42 @@
 #define CATCH_CONFIG_MAIN
 #include "catch_amalgamated.hpp"
 #include "Storm.h"
+#include <memory>
 
 namespace Test
 {
 
     using namespace Storm;
+
+    TEST_CASE("Continuation history learns without changing the bonus", "[SearchHistory]")
+    {
+        Init();
+        const Position position = CreateStartingPosition();
+        const Move move = CreateMove(e2, e4);
+        const int index = position.GetPieceOnSquare(e2) * SQUARE_MAX + e4;
+        auto tables = std::make_unique<SearchTables>();
+        int16_t* first = tables->CounterMoveHistory[1][a1];
+        int16_t* second = tables->CounterMoveHistory[2][a1];
+        int16_t* history[MaxCmhPly] = {first, second};
+
+        AddToHistory(position, nullptr, history, tables.get(), move, 1024);
+        REQUIRE(first[index] == 1024);
+        REQUIRE(second[index] == 1024);
+        REQUIRE(tables->History[COLOR_WHITE][e2][e4] == 1024);
+
+        first[index] = 4096;
+        second[index] = -4096;
+        AddToHistory(position, nullptr, history, tables.get(), move, -1024);
+        REQUIRE(first[index] == 2560);
+        REQUIRE(second[index] == -4608);
+        REQUIRE(tables->History[COLOR_WHITE][e2][e4] == -128);
+
+        history[0] = nullptr;
+        AddToHistory(position, nullptr, history, tables.get(), move, 2048);
+        REQUIRE(first[index] == 2560);
+        REQUIRE(second[index] == -1408);
+        REQUIRE(second[index + 1] == 0);
+    }
 
     TEST_CASE("ZobristHash", "[Hash]")
     {
@@ -151,6 +182,99 @@ namespace Test
 
         position = CreatePositionFromFEN("r2q1rk1/pP1p2pp/Q4n2/bbp1p3/Np6/1B3NBn/pPPP1PPP/R3K2R b KQ -");
         REQUIRE(search.Perft(position, 6) == 706045033);
+    }
+
+    TEST_CASE("Classical king confinement", "[Evaluation]")
+    {
+        Init();
+
+        struct Fixture
+        {
+            const char* Name;
+            const char* WhiteKingFEN;
+            const char* BlackKingFEN;
+            ValueType OldWhiteMG;
+            ValueType OldWhiteEG;
+            ValueType OldBlackMG;
+            ValueType OldBlackEG;
+            ValueType Penalty;
+        };
+
+        // Golden king-safety components from the unchanged evaluator, with
+        // the expected confinement penalty specified separately.
+        const Fixture fixtures[] = {
+            {"opening",
+              "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+              "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1",
+              53, -18, 53, -18, 0},
+            {"rook_cramp",
+              "k7/8/8/8/8/5p2/3r1P1P/6K1 w - - 0 1",
+              "6k1/3R1p1p/5P2/8/8/8/8/K7 b - - 0 1",
+              75, -15, 14, -48, 8},
+            {"inactive_rook",
+              "kr6/8/8/8/8/5p2/5P1P/6K1 w - - 0 1",
+              "6k1/5p1p/5P2/8/8/8/8/KR6 b - - 0 1",
+              75, -15, 14, -48, 0},
+            {"blocked_rook",
+              "k7/8/8/8/8/5p2/3rPP1P/6K1 w - - 0 1",
+              "6k1/3Rpp1p/5P2/8/8/8/8/K7 b - - 0 1",
+              75, -15, 14, -48, 0},
+            {"pawn_only",
+              "k7/8/8/8/8/5p2/5P1P/6K1 w - - 0 1",
+              "6k1/5p1p/5P2/8/8/8/8/K7 b - - 0 1",
+              75, -15, 14, -48, 0},
+            {"rook_overlap",
+              "k7/8/8/8/8/5p2/3r3P/6K1 w - - 0 1",
+              "6k1/3R3p/5P2/8/8/8/8/K7 b - - 0 1",
+              -36, -15, 14, -48, 0},
+            {"vacated_xray",
+              "k7/8/8/8/8/7p/1r3K2/8 w - - 0 1",
+              "8/1R3k2/7P/8/8/8/8/K7 b - - 0 1",
+              -50, 11, 14, -48, 0},
+            {"bishop_cramp",
+              "k7/8/8/8/3b4/5p2/5P1P/6K1 w - - 0 1",
+              "6k1/5p1p/5P2/3B4/8/8/8/K7 b - - 0 1",
+              75, -15, 14, -48, 8},
+            {"mobile_king",
+              "k7/8/8/3p4/8/2K5/7r/8 w - - 0 1",
+              "8/7R/2k5/8/3P4/8/8/K7 b - - 0 1",
+              -46, 13, 14, -48, 0},
+            {"queen_present",
+              "kq6/8/8/8/8/5p2/3r1P1P/6K1 w - - 0 1",
+              "6k1/3R1p1p/5P2/8/8/8/8/KQ6 b - - 0 1",
+              -262, -57, 14, -48, 8},
+            {"cap",
+              "k7/8/8/8/8/2pbp1p1/4P3/1r2K3 w - - 0 1",
+              "1R2k3/4p3/2PBP1P1/8/8/8/8/K7 b - - 0 1",
+              -32, -18, 69, -48, 64},
+            {"pinned_rook",
+              "3k4/8/8/8/8/5p2/3r1P1P/3R2K1 w - - 0 1",
+              "3r2k1/3R1p1p/5P2/8/8/8/8/3K4 b - - 0 1",
+              75, -15, -20, -4, 0},
+            {"pinned_bishop_overlap",
+              "7k/8/8/8/8/5p1b/3r1P2/6KR w - - 0 1",
+              "6kr/3R1p2/5P1B/8/8/8/8/7K b - - 0 1",
+              51, -15, 13, -41, 0},
+            {"king_steps_away",
+              "k7/8/8/8/8/5p2/3r1P1P/7K b - - 1 1",
+              "7k/3R1p1p/5P2/8/8/8/8/K7 w - - 1 1",
+              55, -41, 14, -48, 0},
+        };
+
+        for (const auto& f : fixtures)
+        {
+            CAPTURE(f.Name);
+            const auto white = EvaluateDetailed(CreatePositionFromFEN(f.WhiteKingFEN));
+            const auto black = EvaluateDetailed(CreatePositionFromFEN(f.BlackKingFEN));
+            REQUIRE(white.KingSafety[COLOR_WHITE][MIDGAME] == f.OldWhiteMG - f.Penalty * 3 / 4);
+            REQUIRE(white.KingSafety[COLOR_WHITE][ENDGAME] == f.OldWhiteEG - f.Penalty);
+            REQUIRE(white.KingSafety[COLOR_BLACK][MIDGAME] == f.OldBlackMG);
+            REQUIRE(white.KingSafety[COLOR_BLACK][ENDGAME] == f.OldBlackEG);
+            REQUIRE(black.KingSafety[COLOR_BLACK][MIDGAME] == white.KingSafety[COLOR_WHITE][MIDGAME]);
+            REQUIRE(black.KingSafety[COLOR_BLACK][ENDGAME] == white.KingSafety[COLOR_WHITE][ENDGAME]);
+            REQUIRE(black.KingSafety[COLOR_WHITE][MIDGAME] == white.KingSafety[COLOR_BLACK][MIDGAME]);
+            REQUIRE(black.KingSafety[COLOR_WHITE][ENDGAME] == white.KingSafety[COLOR_BLACK][ENDGAME]);
+        }
     }
 
     TEST_CASE("Transposition", "[Transposition]")
@@ -336,6 +460,32 @@ namespace Test
 			REQUIRE(eval == Evaluate(MirrorPosition(position), OtherTeam(position.TeamToPlay)));
 		}
 	}*/
+
+    TEST_CASE("Classical pawn evaluation", "[Evaluation]")
+    {
+        Init();
+        const auto whitePassers = EvaluateDetailed(CreatePositionFromFEN("7k/8/8/3P4/2P5/8/8/K7 w - - 0 1"));
+        const auto blackPassers = EvaluateDetailed(CreatePositionFromFEN("k7/8/8/2p5/3p4/8/8/7K b - - 0 1"));
+        REQUIRE(whitePassers.Pawns[COLOR_WHITE][MIDGAME] == blackPassers.Pawns[COLOR_BLACK][MIDGAME]);
+        REQUIRE(whitePassers.Pawns[COLOR_WHITE][ENDGAME] == blackPassers.Pawns[COLOR_BLACK][ENDGAME]);
+
+        // The white e2 pawn only threatens Nd4 via e3 when e3 is empty. Black's e5 pawn rules out passers.
+        const auto blocked = EvaluateDetailed(CreatePositionFromFEN("7k/8/8/4p3/3n4/4R3/3PP3/4K3 w - - 0 1"));
+        const auto unblocked = EvaluateDetailed(CreatePositionFromFEN("7k/8/8/4p3/3n4/R7/3PP3/4K3 w - - 0 1"));
+        REQUIRE(unblocked.Pawns[COLOR_WHITE][MIDGAME] - blocked.Pawns[COLOR_WHITE][MIDGAME] ==
+                ThreatByProtectedPushedPawn[MIDGAME]);
+        REQUIRE(unblocked.Pawns[COLOR_WHITE][ENDGAME] - blocked.Pawns[COLOR_WHITE][ENDGAME] ==
+                ThreatByProtectedPushedPawn[ENDGAME]);
+
+        const auto kingNear = EvaluateDetailed(CreatePositionFromFEN("7k/8/8/2KP4/8/8/8/8 w - - 0 1"));
+        const auto kingFar = EvaluateDetailed(CreatePositionFromFEN("7k/8/8/3P4/8/8/2K5/8 w - - 0 1"));
+        REQUIRE(kingNear.Pawns[COLOR_WHITE][ENDGAME] > kingFar.Pawns[COLOR_WHITE][ENDGAME]);
+        REQUIRE(kingNear.Pawns[COLOR_WHITE][MIDGAME] == kingFar.Pawns[COLOR_WHITE][MIDGAME]);
+
+        auto start = CreateStartingPosition();
+        start.SetNetworkEnabled(false);
+        REQUIRE(Evaluate(start) == Tempo * 3 / 4);
+    }
 
     TEST_CASE("PGN", "[FORMATTING]")
     {
