@@ -24,7 +24,7 @@ namespace Storm
     MoveSelector<TYPE>::MoveSelector(const Position& position)
         : m_Stage(FIND_TT_MOVE), m_Position(position), m_HashMove(MOVE_NONE)
     {
-        STORM_ASSERT(TYPE == QUIESCENCE, "Invalid Type");
+        STORM_ASSERT(TYPE != ALL_MOVES, "Invalid Type");
         if (m_HashMove == MOVE_NONE)
             NextStage();
     }
@@ -87,7 +87,8 @@ namespace Storm
     template<MoveSelectorType TYPE>
     void MoveSelector<TYPE>::NextStage()
     {
-        if (m_Stage == FIND_GOOD_CAPTURES && !m_Position.InCheck() && TYPE == QUIESCENCE)
+        if (m_Stage == FIND_GOOD_CAPTURES &&
+            (TYPE == PROBCUT_CAPTURES || (TYPE == QUIESCENCE && !m_Position.InCheck())))
         {
             m_Stage = DONE;
         }
@@ -118,12 +119,22 @@ namespace Storm
             else
                 end = GenerateAll<COLOR_BLACK, CAPTURES>(m_Position, m_Start);
         }
+        // Non-check quiescence searches quiet promotions as tactical moves.
+        // In check, quiet promotions are already generated as quiet evasions.
+        if constexpr (TYPE == QUIESCENCE)
+        {
+            if (!m_Position.InCheck())
+                end = m_Position.ColorToMove == COLOR_WHITE ?
+                        Internal::GenerateQuietPromotions<COLOR_WHITE>(m_Position, end) :
+                        Internal::GenerateQuietPromotions<COLOR_BLACK>(m_Position, end);
+        }
         m_BadCapturesEnd = std::end(m_MoveBuffer);
         m_BadCapturesStart = m_BadCapturesEnd;
         ValueMove* it = m_Start;
         while (it != end)
         {
-            if (m_Position.SeeGE(it->Move, SeeThreshold))
+            const bool qsPromotion = TYPE == QUIESCENCE && GetMoveType(it->Move) == PROMOTION;
+            if (qsPromotion || m_Position.SeeGE(it->Move, SeeThreshold))
             {
                 it->Value = VALUE_GOOD_CAPTURE + GetPieceValueMg(m_Position.GetCapturedPiece(it->Move)) -
                             GetPieceValueMg(m_Position.GetMovingPiece(it->Move));
@@ -206,5 +217,6 @@ namespace Storm
 
     template class MoveSelector<ALL_MOVES>;
     template class MoveSelector<QUIESCENCE>;
+    template class MoveSelector<PROBCUT_CAPTURES>;
 
 }

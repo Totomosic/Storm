@@ -1,0 +1,102 @@
+#include "catch_amalgamated.hpp"
+#include "Storm.h"
+#include <algorithm>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace Test
+{
+    using namespace Storm;
+
+    template<MoveSelectorType Type>
+    std::vector<std::string> Selected(MoveSelector<Type>& selector, const Position& position)
+    {
+        std::vector<std::string> legal;
+        for (Move move; (move = selector.GetNextMove()) != MOVE_NONE;)
+        {
+            if (position.IsLegal(move))
+                legal.push_back(UCI::FormatMove(move));
+        }
+        std::sort(legal.begin(), legal.end());
+        return legal;
+    }
+
+    std::vector<std::string> Promotions(const std::string& prefix)
+    {
+        std::vector<std::string> moves;
+        for (char piece : std::string("bnqr"))
+            moves.push_back(prefix + piece);
+        return moves;
+    }
+
+    TEST_CASE("Quiescence searches all quiet promotions once without widening ProbCut", "[Quiescence]")
+    {
+        Init();
+        for (auto fixture : {std::pair{"7k/P7/8/8/8/8/8/7K w - - 0 1", "a7a8"},
+                             std::pair{"7k/8/8/8/8/8/p7/7K b - - 0 1", "a2a1"}})
+        {
+            const Position position = CreatePositionFromFEN(fixture.first);
+            REQUIRE_FALSE(position.InCheck());
+            MoveSelector<QUIESCENCE> qs(position);
+            REQUIRE(Selected(qs, position) == Promotions(fixture.second));
+            MoveSelector<PROBCUT_CAPTURES> probcut(position);
+            REQUIRE(Selected(probcut, position).empty());
+
+            SearchStack stack{};
+            stack.Position = position;
+            auto tables = std::make_unique<SearchTables>();
+            MoveSelector<ALL_MOVES> all(position, &stack, MOVE_NONE, MOVE_NONE, stack.Killers, tables.get());
+            auto allMoves = Selected(all, position);
+            REQUIRE(std::adjacent_find(allMoves.begin(), allMoves.end()) == allMoves.end());
+            for (const auto& promotion : Promotions(fixture.second))
+                REQUIRE(std::count(allMoves.begin(), allMoves.end(), promotion) == 1);
+        }
+
+        const Position capture = CreatePositionFromFEN("1r1k4/P7/8/8/8/8/8/7K w - - 0 1");
+        auto capturePromotions = Promotions("a7b8");
+        auto both = Promotions("a7a8");
+        both.insert(both.end(), capturePromotions.begin(), capturePromotions.end());
+        MoveSelector<QUIESCENCE> qs(capture);
+        MoveSelector<PROBCUT_CAPTURES> probcut(capture);
+        REQUIRE(Selected(qs, capture) == both);
+        REQUIRE(Selected(probcut, capture) == capturePromotions);
+    }
+
+    TEST_CASE("In-check quiescence still searches all legal evasions exactly once", "[Quiescence]")
+    {
+        Init();
+        for (const char* fen : {"r6K/1P6/8/8/8/8/8/7k w - - 0 1", "7K/8/8/8/8/8/1p6/R6k b - - 0 1"})
+        {
+            const Position position = CreatePositionFromFEN(fen);
+            REQUIRE(position.InCheck());
+            std::vector<std::string> expected;
+            for (Move move : GetLegalMoves(position))
+                expected.push_back(UCI::FormatMove(move));
+            std::sort(expected.begin(), expected.end());
+            REQUIRE(expected.size() == 10); // Four quiet promotions, four captures, two king moves.
+            MoveSelector<QUIESCENCE> qs(position);
+            REQUIRE(Selected(qs, position) == expected);
+        }
+    }
+
+    TEST_CASE("Fast legal-move witness does not mistake a pinned pawn push for an escape", "[Quiescence]")
+    {
+        Init();
+        for (const char* fen : {"8/8/8/8/2qb4/8/1Pk5/K7 w - - 0 1", "k7/1pK5/8/2QB4/8/8/8/8 b - - 0 1",
+                                "7k/5K2/6Q1/8/8/8/8/8 b - - 1 1", "8/8/8/8/8/6q1/5k2/7K w - - 1 1"})
+        {
+            const Position position = CreatePositionFromFEN(fen);
+            REQUIRE_FALSE(position.InCheck());
+            REQUIRE_FALSE(HasLegalMoveNotInCheck(position));
+        }
+        for (const char* fen : {"7k/P7/8/8/8/8/8/7K w - - 0 1", "8/8/8/3k4/8/8/3K4/7R w - - 0 1",
+                                "8/7k/8/3pP3/8/8/8/K7 w - d6 0 1", "7k/8/8/8/8/3P4/5K2/8 b - - 0 1"})
+        {
+            const Position position = CreatePositionFromFEN(fen);
+            REQUIRE_FALSE(position.InCheck());
+            REQUIRE(HasLegalMoveNotInCheck(position));
+        }
+    }
+}

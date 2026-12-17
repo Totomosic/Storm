@@ -1,6 +1,7 @@
 #define CATCH_CONFIG_MAIN
 #include "catch_amalgamated.hpp"
 #include "Storm.h"
+#include "MoveSelection.h"
 #include <memory>
 
 namespace Test
@@ -279,11 +280,12 @@ namespace Test
 
     TEST_CASE("Transposition", "[Transposition]")
     {
+        Init();
         TranspositionTable tt;
 
         Position position = CreateStartingPosition();
 
-        TranspositionTableEntry tte;
+        TranspositionTableEntry tte{};
         tte.Update(position.Hash, MOVE_NONE, 10, BOUND_UPPER, 160, -50);
 
         REQUIRE(tte.GetHash() == position.Hash);
@@ -323,6 +325,37 @@ namespace Test
         REQUIRE(tte.GetValue() == VALUE_MATE - 10);
         REQUIRE(tte.GetBound() == BOUND_EXACT);
         REQUIRE(tte.GetStaticEvaluation() == -2000);
+    }
+
+    TEST_CASE("Transposition clock is separate from repetition", "[Transposition]")
+    {
+        Init();
+        Position position = CreateStartingPosition();
+        const ZobristHash repetition = position.Hash;
+        const ZobristHash transposition = position.GetTranspositionHash();
+        StateInfo states[4];
+        UndoInfo undo[4];
+        const Move cycle[] = {CreateMove(g1, f3), CreateMove(g8, f6), CreateMove(f3, g1), CreateMove(f6, g8)};
+        for (int i = 0; i < 4; ++i)
+            position.ApplyMove(cycle[i], states[i], &undo[i]);
+
+        REQUIRE(position.HalfTurnsSinceCaptureOrPush == 4);
+        REQUIRE(position.Hash == repetition);
+        REQUIRE(position.GetTranspositionHash() != transposition);
+
+        TranspositionTable table;
+        bool hit;
+        table.GetEntry(transposition, hit)->Update(transposition, cycle[0], 4, BOUND_EXACT, 100, 50);
+        table.GetEntry(position.GetTranspositionHash(), hit);
+        REQUIRE_FALSE(hit);
+
+        for (int i = 3; i >= 0; --i)
+            position.UndoMove(cycle[i], undo[i]);
+        REQUIRE(position.HalfTurnsSinceCaptureOrPush == 0);
+        REQUIRE(position.Hash == repetition);
+        REQUIRE(position.GetTranspositionHash() == transposition);
+        table.GetEntry(position.GetTranspositionHash(), hit);
+        REQUIRE(hit);
     }
 
     TEST_CASE("Checks", "[Check]")
@@ -485,6 +518,87 @@ namespace Test
         auto start = CreateStartingPosition();
         start.SetNetworkEnabled(false);
         REQUIRE(Evaluate(start) == Tempo * 3 / 4);
+    }
+
+    TEST_CASE("A quiet move can receive all ordering bonuses", "[MoveOrdering]")
+    {
+        Init();
+        const auto position = CreatePositionFromFEN("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2");
+        auto tables = std::make_unique<SearchTables>();
+        SearchStack stack[3]{};
+        stack[0].CurrentMove = CreateMove(e2, e4);
+        stack[1].CurrentMove = CreateMove(e7, e5);
+        stack[1].Position = CreatePositionFromFEN("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1");
+        stack[2].Position = position;
+        stack[2].Ply = 2;
+        const Move nf3 = CreateMove(g1, f3);
+        stack[2].Killers[0] = nf3;
+        int16_t* cmh[MaxCmhPly];
+        SetCounterMoveHistoryPointer(cmh, &stack[2], &tables->CounterMoveHistory, 2);
+        AddToHistory(position, &stack[2], cmh, tables.get(), nf3, GetHistoryValue(16));
+        REQUIRE(GetHistoryScore(&stack[2], position, cmh, nf3, tables.get()) == 3 * MAX_HISTORY_SCORE);
+
+        MoveSelector<ALL_MOVES> selector(position, &stack[2], MOVE_NONE, nf3, stack[2].Killers, tables.get());
+        REQUIRE(selector.GetNextMove() == nf3);
+    }
+
+    TEST_CASE("En passant exchange uses the victim and opens recapture rays", "[EnPassantSearch]")
+    {
+        Init();
+        struct Fixture
+        {
+            const char* Fen;
+            const char* Uci;
+            SquareIndex Victim;
+            ValueType Gain;
+        };
+        const Fixture fixtures[] = {
+            {"8/7k/8/3pP3/8/8/8/K7 w - d6 0 1", "e5d6", d5, PawnValueMg},
+            {"3r4/7k/8/3pP3/8/8/8/K7 w - d6 0 1", "e5d6", d5, 0},
+            {"8/7k/8/3pP3/3r4/8/8/K7 w - d6 0 1", "e5d6", d5, 0},
+            {"k7/8/8/8/3Pp3/8/7K/8 b - d3 0 1", "e4d3", d4, PawnValueMg},
+            {"k7/8/8/3R4/3Pp3/8/7K/8 b - d3 0 1", "e4d3", d4, 0},
+        };
+        for (const auto& fixture : fixtures)
+        {
+            CAPTURE(fixture.Fen);
+            auto position = CreatePositionFromFEN(fixture.Fen);
+            const Move move = UCI::CreateMoveFromString(position, fixture.Uci);
+            REQUIRE(position.IsLegal(move));
+            REQUIRE(position.IsEnpassant(move));
+            REQUIRE(position.IsCapture(move));
+            REQUIRE(position.GetCapturedPiece(move) == PIECE_PAWN);
+            REQUIRE(position.SeeGE(move, fixture.Gain));
+            REQUIRE_FALSE(position.SeeGE(move, fixture.Gain + 1));
+
+            StateInfo root, child;
+            UndoInfo undo;
+            position.Reset(&root);
+            const auto originalFen = GetFENFromPosition(position);
+            const auto originalHash = position.Hash.Hash;
+            position.ApplyMove(move, child, &undo);
+            REQUIRE(position.GetPieceOnSquare(fixture.Victim) == COLOR_PIECE_NONE);
+            REQUIRE(position.GetMovingPiece(CreateMove(GetToSquare(move), GetFromSquare(move))) == PIECE_PAWN);
+            REQUIRE(position.HalfTurnsSinceCaptureOrPush == 0);
+            position.UndoMove(move, undo);
+            REQUIRE(GetFENFromPosition(position) == originalFen);
+            REQUIRE(position.Hash.Hash == originalHash);
+        }
+
+        const auto pinned = CreatePositionFromFEN("7k/8/8/K2pP2r/8/8/8/8 w - d6 0 1");
+        const Move pinnedCapture = CreateMove(e5, d6);
+        REQUIRE(pinned.IsEnpassant(pinnedCapture));
+        REQUIRE_FALSE(pinned.IsLegal(pinnedCapture));
+        Move buffer[MAX_MOVES];
+        MoveList legal(buffer);
+        legal.FillLegal<ALL>(pinned);
+        REQUIRE(std::find(legal.begin(), legal.end(), pinnedCapture) == legal.end());
+
+        // With the correct pawn victim, PxP must rank above BxN.
+        const auto ordering = CreatePositionFromFEN("7k/8/8/3pP3/8/2n5/1B6/K7 w - d6 0 1");
+        MoveSelector<QUIESCENCE> selector(ordering);
+        REQUIRE(selector.GetNextMove() == CreateMove(e5, d6));
+        REQUIRE(selector.GetNextMove() == CreateMove(b2, c3));
     }
 
     TEST_CASE("PGN", "[FORMATTING]")

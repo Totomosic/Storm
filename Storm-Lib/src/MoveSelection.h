@@ -29,6 +29,7 @@ namespace Storm
     {
         ALL_MOVES,
         QUIESCENCE,
+        PROBCUT_CAPTURES,
     };
 
     // Deliberately don't initialize
@@ -36,7 +37,8 @@ namespace Storm
     {
     public:
         Storm::Move Move;
-        int16_t Value;
+        // Quiet moves can combine killer, countermove and three history bonuses.
+        int32_t Value;
 
     public:
         ValueMove() = default;

@@ -80,7 +80,9 @@ namespace Storm
         const File toFile = FileOf(toSquare);
         const Piece movingPiece = GetMovingPiece(move);
         STORM_ASSERT(movingPiece != PIECE_NONE, "No piece on square");
-        const Piece capturedPiece = GetCapturedPiece(move);
+        // This is the piece on the destination. En passant applies/undoes its
+        // off-square capture separately, so UndoInfo must not record it here.
+        const Piece capturedPiece = TypeOf(GetPieceOnSquare(toSquare));
         const bool isPromotion = GetMoveType(move) == PROMOTION;
         const bool isCapture = capturedPiece != PIECE_NONE;
         const bool isCastle = GetMoveType(move) == CASTLE;
@@ -603,7 +605,7 @@ namespace Storm
             return VALUE_DRAW >= threshold;
         SquareIndex from = GetFromSquare(move);
         SquareIndex to = GetToSquare(move);
-        Piece captured = TypeOf(GetPieceOnSquare(to));
+        const Piece captured = GetCapturedPiece(move);
         BitBoard stmAttackers;
 
         ValueType swap = GetPieceValueMg(captured) - threshold;
@@ -618,7 +620,9 @@ namespace Storm
             return true;
 
         Color stm = ColorOf(movingPiece);
-        BitBoard occupied = GetPieces() ^ from ^ to;
+        BitBoard occupied = GetPieces() & ~(from | to);
+        if (IsEnpassant(move))
+            occupied &= ~GetEnpassantSquare(to, stm);
         BitBoard attackers = GetAttackersTo(to, occupied);
         BitBoard bb;
 

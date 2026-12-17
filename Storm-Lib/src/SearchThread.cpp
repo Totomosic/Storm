@@ -1,4 +1,5 @@
 #include "SearchThread.h"
+#include "UciOutput.h"
 #include <random>
 #include <thread>
 
@@ -109,7 +110,10 @@ namespace Storm
         auto result = BeginSearch(pos, limits.Depth > 0 && !limits.Infinite ? limits.Depth : MAX_PLY, callback);
         m_Cancelled = nullptr;
         if (m_EnableLogging && !limits.Infinite && limits.Nodes > 0)
+        {
+            std::lock_guard<std::mutex> lock(UciOutputMutex);
             std::cout << "info nodes " << GetTotalNodes() << std::endl;
+        }
         return result;
     }
 
@@ -327,6 +331,7 @@ namespace Storm
                 RootMove& bestMove = thread->RootMoves[thread->PvIndex];
                 if (m_EnableLogging)
                 {
+                    std::lock_guard<std::mutex> lock(UciOutputMutex);
                     std::cout << "info depth " << depth << " seldepth " << thread->SelDepth << " score ";
                     if (!IsMateScore(bestMove.Score))
                     {
@@ -446,7 +451,7 @@ namespace Storm
         Move move;
 
         bool ttHit = false;
-        ZobristHash ttHash = position.Hash;
+        ZobristHash ttHash = position.GetTranspositionHash();
         TranspositionTableEntry* ttEntry = nullptr;
         if (stack->SkipMove != MOVE_NONE)
         {
@@ -539,7 +544,7 @@ namespace Storm
             if (depth >= ProbCutDepth)
             {
                 ValueType probCutBeta = GetProbCutBeta(beta, improving);
-                MoveSelector<QUIESCENCE> selector(position);
+                MoveSelector<PROBCUT_CAPTURES> selector(position);
 
                 UndoInfo undo;
 
@@ -588,8 +593,11 @@ namespace Storm
                 continue;
 
             if (thread->IsMain() && IsRoot && m_TimeManager.TotalElapsedMs() > 3000 && m_EnableLogging)
+            {
+                std::lock_guard<std::mutex> lock(UciOutputMutex);
                 std::cout << "info depth " << depth << " currmove " << UCI::FormatMove(move) << " currmovenumber "
                           << moveIndex + 1 << std::endl;
+            }
 
             const bool givesCheck = position.GivesCheck(move);
             const bool isCapture = position.IsCapture(move);
@@ -774,7 +782,11 @@ namespace Storm
             return VALUE_DRAW;
         }
 
-        if (stack->SkipMove == MOVE_NONE)
+        // A later MultiPV pass excludes previous PVs. A root move filter
+        // likewise searches only part of the position; neither may publish a
+        // bound under the unrestricted position's transposition key.
+        const bool restrictedRoot = IsRoot && (thread->PvIndex != 0 || !m_Limits.Only.empty());
+        if (stack->SkipMove == MOVE_NONE && !restrictedRoot)
             ttEntry->Update(ttHash,
               bestMove,
               depth,
@@ -813,10 +825,15 @@ namespace Storm
         if (IsDraw(position, stack))
             return VALUE_DRAW;
 
+        // Stand-pat and TT cutoffs assume there's a legal move. A position
+        // without one is a draw when the side to move isn't in check.
+        if (!inCheck && !HasLegalMoveNotInCheck(position))
+            return VALUE_DRAW;
+
         if (stack->Ply >= MAX_PLY)
             return Evaluate(position);
 
-        ZobristHash ttHash = position.Hash;
+        ZobristHash ttHash = position.GetTranspositionHash();
         bool ttHit;
         TranspositionTableEntry* ttEntry = m_TranspositionTable.GetEntry(ttHash, ttHit);
         Move ttMove = ttHit ? ttEntry->GetMove() : MOVE_NONE;
@@ -908,7 +925,7 @@ namespace Storm
             }
         }
 
-        if (inCheck && bestValue == -VALUE_MATE)
+        if (inCheck && moveIndex == 0)
             return MatedIn(stack->Ply);
 
         ttEntry->Update(ttHash,

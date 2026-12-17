@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include "Position.h"
 #include "Move.h"
 #include "Attacks.h"
@@ -52,6 +53,31 @@ namespace Storm
             return moveList;
         }
 
+        template<Color C, typename MT>
+        inline MT* AddQuietPromotions(BitBoard targets, MT* moveList)
+        {
+            while (targets)
+            {
+                SquareIndex to = PopLeastSignificantBit(targets);
+                SquareIndex from = SquareBehind(to, C);
+                *moveList++ = CreateMove(from, to, PIECE_QUEEN);
+                *moveList++ = CreateMove(from, to, PIECE_KNIGHT);
+                *moveList++ = CreateMove(from, to, PIECE_ROOK);
+                *moveList++ = CreateMove(from, to, PIECE_BISHOP);
+            }
+            return moveList;
+        }
+
+        template<Color C, typename MT>
+        inline MT* GenerateQuietPromotions(const Position& position, MT* moveList)
+        {
+            constexpr Direction Up = C == COLOR_WHITE ? NORTH : SOUTH;
+            constexpr BitBoard PromotionRank = RANK_MASKS[GetPromotionRank(C)];
+            const BitBoard targets = Shift<Up>(position.GetPieces(C, PIECE_PAWN)) & ~position.GetPieces() &
+                                     PromotionRank;
+            return AddQuietPromotions<C>(targets, moveList);
+        }
+
         template<Color C, GenerationType TYPE, typename MT>
         inline MT* GeneratePawnMoves(const Position& position, BitBoard targetSquares, MT* moveList)
         {
@@ -79,14 +105,7 @@ namespace Storm
                     SquareIndex square = PopLeastSignificantBit(doublePushes);
                     *moveList++ = CreateMove(SquareBehind(SquareBehind(square, C), C), square);
                 }
-                while (promotions)
-                {
-                    SquareIndex square = PopLeastSignificantBit(promotions);
-                    *moveList++ = CreateMove(SquareBehind(square, C), square, PIECE_QUEEN);
-                    *moveList++ = CreateMove(SquareBehind(square, C), square, PIECE_KNIGHT);
-                    *moveList++ = CreateMove(SquareBehind(square, C), square, PIECE_ROOK);
-                    *moveList++ = CreateMove(SquareBehind(square, C), square, PIECE_BISHOP);
-                }
+                moveList = AddQuietPromotions<C>(promotions, moveList);
             }
             if constexpr (TYPE == CAPTURES || TYPE == ALL || TYPE == EVASIONS || TYPE == EVASION_CAPTURES)
             {
@@ -285,6 +304,44 @@ namespace Storm
             it++;
         }
         return moveList;
+    }
+
+    template<Color C>
+    inline bool HasLegalMoveNotInCheck(const Position& position)
+    {
+        STORM_ASSERT(!position.InCheck(), "Must not be in check");
+
+        // An unpinned pawn can prove this isn't stalemate without generating
+        // a move list. Do not use en passant as a fast witness: removing the
+        // captured pawn may uncover an attack on our king.
+        constexpr Direction Up = C == COLOR_WHITE ? NORTH : SOUTH;
+        const BitBoard occupied = position.GetPieces();
+        const SquareIndex ownKing = position.GetKingSquare(C);
+        const SquareIndex enemyKing = position.GetKingSquare(OtherColor(C));
+        const BitBoard unpinnedPawns = position.GetPieces(C, PIECE_PAWN) & ~position.GetBlockersForKing(C);
+        if ((Shift<Up>(unpinnedPawns) & ~occupied) ||
+            (GetPawnAttacks<C>(unpinnedPawns) & position.GetPieces(OtherColor(C)) & ~enemyKing))
+            return true;
+
+        // Pawnless or blocked endings frequently still have a king move.
+        BitBoard kingTargets = GetAttacks<PIECE_KING>(ownKing) & ~position.GetPieces(C) & ~enemyKing;
+        while (kingTargets)
+        {
+            if (position.IsLegal(CreateMove(ownKing, PopLeastSignificantBit(kingTargets))))
+                return true;
+        }
+
+        // The remaining cases are uncommon. Include along-pin moves and
+        // en passant by using the ordinary generator and legality rules.
+        Move moves[MAX_MOVES];
+        Move* end = GenerateAll<C, ALL>(position, moves);
+        return std::any_of(moves, end, [&position](Move move) { return position.IsLegal(move); });
+    }
+
+    inline bool HasLegalMoveNotInCheck(const Position& position)
+    {
+        return position.ColorToMove == COLOR_WHITE ? HasLegalMoveNotInCheck<COLOR_WHITE>(position) :
+                                                    HasLegalMoveNotInCheck<COLOR_BLACK>(position);
     }
 
     template<typename MT>

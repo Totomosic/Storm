@@ -4,6 +4,8 @@
 #include <unordered_set>
 #include <thread>
 #include <functional>
+#include <condition_variable>
+#include <mutex>
 
 namespace Storm
 {
@@ -24,6 +26,8 @@ namespace Storm
         std::atomic<bool> m_Searching;
         std::atomic_bool m_CancelSearch{false};
         std::thread m_SearchThread;
+        std::mutex m_SearchStopMutex;
+        std::condition_variable m_SearchStopSignal;
 
         Move m_UndoMove;
         UndoInfo m_Undo;
@@ -54,9 +58,6 @@ namespace Storm
         void Moves();
         void Probe();
         void ProbeTT();
-
-        // Utils
-        std::unordered_set<Move> GetMoveList(const std::vector<std::string>& args, int offset) const;
     };
 
 }

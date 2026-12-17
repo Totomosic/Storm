@@ -87,6 +87,34 @@ class UciRegressions(unittest.TestCase):
         lines = self.search("go depth 4")
         self.assertTrue(any(line.startswith("info depth 4 ") for line in lines), lines)
 
+    def test_depth_one_search_includes_quiet_promotion(self):
+        lines = self.search("position fen 7k/8/8/8/8/8/p7/7K w - - 0 1", "go depth 1 searchmoves h1h2")
+        info = next(line for line in lines if line.startswith("info depth 1 "))
+        self.assertRegex(info, r" score cp -[6-9][0-9]{2} ")
+        self.assertIn(" pv h1h2 a2a1q", info)
+        self.assertRegex(lines[-1], r"^bestmove h1h2(?: |$)")
+
+    def test_depth_one_stalemate_is_draw_not_stand_pat(self):
+        for position, move in (("7k/5K2/4Q3/8/8/8/8/8 w - - 0 1", "e6g6"),
+                               ("8/8/8/8/8/4q3/5k2/7K b - - 0 1", "e3g3")):
+            with self.subTest(position=position):
+                self.engine.send("ucinewgame")
+                lines = self.search(f"position fen {position}", f"go depth 1 searchmoves {move}")
+                self.assertTrue(any(" score cp 0 " in line for line in lines), lines)
+                self.assertEqual(lines[-1], f"bestmove {move}")
+
+    def test_depth_one_mate_and_quiet_king_escape_are_not_stalemates(self):
+        self.engine.send("ucinewgame")
+        lines = self.search("position fen 7k/8/5KQ1/8/8/8/8/8 w - - 0 1",
+                            "go depth 1 searchmoves g6g7")
+        self.assertTrue(any(" score mate 1 " in line for line in lines), lines)
+        self.assertEqual(lines[-1], "bestmove g6g7")
+        self.engine.send("ucinewgame")
+        lines = self.search("position fen 7k/5K2/4Q3/8/8/8/8/8 w - - 0 1",
+                            "go depth 1 searchmoves e6d5")
+        self.assertTrue(any(" score cp " in line and " score cp 0 " not in line for line in lines), lines)
+        self.assertRegex(lines[-1], r"^bestmove e6d5(?: |$)")
+
     def test_mate_on_halfmove_100(self):
         for clock in (98, 99):
             with self.subTest(clock=clock):
@@ -99,6 +127,66 @@ class UciRegressions(unittest.TestCase):
         lines = self.search("position fen 7k/8/8/8/8/8/1Q6/K7 w - - 99 58", "go depth 3")
         self.assertTrue(any("score cp 0 " in line for line in lines), lines)
         self.assertFalse(any("score mate " in line for line in lines), lines)
+
+    def test_transposition_does_not_reuse_a_different_halfmove_clock(self):
+        def score(clock):
+            lines = self.search(
+                f"position fen 7k/5K2/4Q3/8/8/8/8/8 w - - {clock} 1",
+                "go depth 1 searchmoves e6d6",
+            )
+            self.assertEqual(lines[-1].split()[1], "e6d6")
+            return int(next(line.split(" score cp ", 1)[1].split()[0] for line in lines if " score cp " in line))
+
+        cold = {}
+        for clock in (0, 98):
+            self.engine.send("ucinewgame")
+            cold[clock] = score(clock)
+        self.assertGreater(cold[0] - cold[98], 500, cold)
+
+        for first, second in ((0, 98), (98, 0)):
+            with self.subTest(first=first, second=second):
+                self.engine.send("ucinewgame")
+                self.assertEqual(score(first), cold[first])
+                self.assertEqual(score(second), cold[second])
+
+    def root_tt_entry(self):
+        self.engine.send("probett")
+        lines = self.engine.read_through(("Bound: ", "No transposition table entry found"))
+        if lines[-1].startswith("No transposition table entry found"):
+            return None
+        return dict(line.split(": ", 1) for line in lines if line.startswith(("Depth: ", "Move: ", "Score: ", "Bound: ")))
+
+    def test_later_multipv_does_not_replace_pv1_root_entry(self):
+        self.engine.send("setoption name MultiPV value 2")
+        lines = self.search("position startpos", "go depth 4")
+        pv1, pv2 = (
+            next(line.split(" pv ", 1)[1].split()[0] for line in lines
+                 if line.startswith("info depth 4 ") and f" multipv {i} pv " in line)
+            for i in (1, 2)
+        )
+        self.assertNotEqual(pv1, pv2)
+        self.assertEqual(lines[-1].split()[1], pv1)
+        entry = self.root_tt_entry()
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry["Move"], pv1)
+        self.assertEqual(entry["Bound"], "EXACT")
+
+    def test_searchmoves_does_not_store_or_overwrite_full_root_entry(self):
+        restricted = "go depth 4 searchmoves h2h3"
+        with self.subTest(cache="cold"):
+            lines = self.search("position startpos", restricted)
+            self.assertEqual(lines[-1].split()[1], "h2h3")
+            self.assertIsNone(self.root_tt_entry())
+
+        self.engine.send("ucinewgame")
+        lines = self.search("position startpos", "go depth 4")
+        full = self.root_tt_entry()
+        self.assertIsNotNone(full)
+        self.assertEqual(full["Bound"], "EXACT")
+        self.assertEqual(full["Move"], lines[-1].split()[1])
+        self.assertNotEqual(full["Move"], "h2h3")
+        self.search("position startpos", restricted)
+        self.assertEqual(self.root_tt_entry(), full)
 
     def test_position_and_newgame_discard_old_history(self):
         old = "position fen 7k/8/5KQ1/8/8/8/8/8 w - - 0 53 moves g6h6 h8g8 h6g6 g8h8 g6g7"
@@ -116,6 +204,83 @@ class UciRegressions(unittest.TestCase):
                     lines = self.search("ucinewgame", "position startpos", f"go nodes {count}")
                     self.assertIn(f"info nodes {count}", lines)
                     self.assertRegex(lines[-1], r"^bestmove [a-h][1-8]")
+
+
+    def test_searchmoves_interleaved_with_limits(self):
+        for command in (
+            "go nodes 256 searchmoves a2a3",
+            "go searchmoves a2a3 nodes 256",
+            "go movetime 1000 searchmoves a2a3 h2h4 extension_token nodes 256 depth 14",
+            "   go\tsearchmoves  a2a3\tnodes\t256",
+            "go extension_token searchmoves a2a3 nodes 256",
+            "go nodes 3junk searchmoves a2a3 nodes 256",
+            "go nodes searchmoves a2a3 nodes 256",
+        ):
+            with self.subTest(command=command):
+                lines = self.search("position startpos", command)
+                self.assertIn("info nodes 256", lines)
+                allowed = {"a2a3", "h2h4"} if "h2h4" in command else {"a2a3"}
+                roots = {line.split(" pv ", 1)[1].split()[0] for line in lines if " pv " in line}
+                roots.add(lines[-1].split()[1])
+                self.assertLessEqual(roots, allowed, lines)
+
+    def test_explicit_empty_or_illegal_searchmoves_remain_restricted(self):
+        for command in ("go searchmoves nodes 256", "go searchmoves a2a5 nodes 256"):
+            with self.subTest(command=command):
+                self.assertEqual(self.search("position startpos", command)[-1], "bestmove 0000")
+
+    def test_oversized_integer_does_not_drop_valid_movetime(self):
+        lines = self.search("go movetime 25 nodes 99999999999999999999999999", timeout=1)
+        self.assertRegex(lines[-1], r"^bestmove [a-h][1-8][a-h][1-8]")
+
+    def test_bare_and_infinite_go_hold_solved_result(self):
+        for command in ("go", "go infinite"):
+            with self.subTest(command=command):
+                self.engine.send("position fen 7k/8/5KQ1/8/8/8/8/8 w - - 0 1", command)
+                first = self.engine.read_through("info depth 2 ")
+                self.assertTrue(any("score mate 1" in line for line in first), first)
+                self.engine.send("isready")
+                ready = self.engine.read_through("readyok", timeout=0.75)
+                self.assertFalse(any(line.startswith("bestmove ") for line in ready), ready)
+                with self.assertRaisesRegex(AssertionError, "Timed out"):
+                    self.engine.read_through("bestmove ", timeout=0.1)
+                self.assertEqual(self.search("stop")[-1], "bestmove g6g7")
+                with self.assertRaisesRegex(AssertionError, "Timed out"):
+                    self.engine.read_through("bestmove ", timeout=0.05)
+
+    def test_hash_allocated_before_ready_on_linux(self):
+        # Verify allocation before readyok independently of first-move timing.
+        status = Path(f"/proc/{self.engine.process.pid}/status")
+        if not sys.platform.startswith("linux") or not status.exists():
+            self.skipTest("Linux process RSS counters are unavailable")
+
+        def resident_kib():
+            entries = status.read_text().splitlines()
+            for entry in entries:
+                if entry.startswith("VmRSS:"):
+                    return int(entry.split()[1])
+            self.skipTest("Linux process RSS counters are unavailable")
+
+        initial = resident_kib()
+        self.engine.send("setoption name Hash value 64", "isready")
+        self.engine.read_through("readyok")
+        self.assertGreaterEqual(resident_kib() - initial, 24 * 1024)
+        self.assertRegex(
+            self.search("position startpos", "go wtime 40 btime 40 winc 0 binc 0")[-1],
+            r"^bestmove [a-h][1-8][a-h][1-8]",
+        )
+
+    def test_invalid_hash_values_leave_engine_ready_and_searching(self):
+        self.engine.send(
+            "setoption name Hash value 0",
+            "setoption name Hash value -1",
+            "setoption name Hash value 99999999999999999999",
+            "setoption name Hash value 64junk",
+            "isready",
+        )
+        lines = self.engine.read_through("readyok")
+        self.assertEqual(lines.count("info string Invalid Hash size"), 4)
+        self.assertIn("info nodes 17", self.search("go nodes 17"))
 
 
 if __name__ == "__main__":

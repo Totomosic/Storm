@@ -122,6 +122,15 @@ namespace Storm
             return m_StateInfo;
         }
 
+        // Repetition uses Hash alone. TT scores also depend on the rule-50
+        // clock (including the scaling of static evaluations).
+        inline ZobristHash GetTranspositionHash() const
+        {
+            ZobristHash key = Hash;
+            key.Hash ^= uint64_t(HalfTurnsSinceCaptureOrPush) * 0x9e3779b97f4a7c15ULL;
+            return key;
+        }
+
         // Mainly for SWIG usage
         inline uint64_t GetHashInteger() const
         {
@@ -225,7 +234,8 @@ namespace Storm
 
         inline Piece GetCapturedPiece(Move move) const
         {
-            return TypeOf(GetPieceOnSquare(GetToSquare(move)));
+            const Piece target = TypeOf(GetPieceOnSquare(GetToSquare(move)));
+            return target == PIECE_NONE && IsEnpassant(move) ? PIECE_PAWN : target;
         }
 
         inline bool IsCapture(Move move) const

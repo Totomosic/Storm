@@ -1,4 +1,9 @@
 #include "CommandManager.h"
+#include "UciOutput.h"
+#include <charconv>
+#include <limits>
+#include <new>
+#include <sstream>
 
 namespace Storm
 {
@@ -148,7 +153,10 @@ namespace Storm
 
     void CommandManager::ExecuteCommand(const std::string& uciCommand)
     {
-        std::vector<std::string> commandParts = Split(uciCommand, " ");
+        std::istringstream words(uciCommand);
+        std::vector<std::string> commandParts;
+        for (std::string token; words >> token;)
+            commandParts.push_back(token);
         if (commandParts.size() > 0)
         {
             std::string& command = commandParts[0];
@@ -237,6 +245,7 @@ namespace Storm
 
     void CommandManager::IsReady()
     {
+        std::lock_guard<std::mutex> lock(UciOutputMutex);
         std::cout << "readyok" << std::endl;
     }
 
@@ -289,7 +298,34 @@ namespace Storm
         }
         else if (name == "hash" && value != nullptr)
         {
-            m_Settings.HashBytes = size_t(std::stoi(*value)) * 1024ULL * 1024ULL;
+            constexpr size_t bytesPerMiB = 1024 * 1024;
+            constexpr size_t maxHashMiB = 262144;
+            size_t megabytes = 0;
+            const char* end = value->data() + value->size();
+            const auto parsed = std::from_chars(value->data(), end, megabytes);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || megabytes == 0 ||
+                megabytes > std::min(maxHashMiB, std::numeric_limits<size_t>::max() / bytesPerMiB))
+            {
+                std::cout << "info string Invalid Hash size" << std::endl;
+                return;
+            }
+            const size_t bytes = megabytes * bytesPerMiB;
+            // Allocate while idle, before readyok. If allocation throws, retain
+            // the current table and settings.
+            auto& table = m_Search.GetTranspositionTable();
+            if (!table.IsSameSize(bytes))
+            {
+                try
+                {
+                    table = TranspositionTable(bytes);
+                }
+                catch (const std::bad_alloc&)
+                {
+                    std::cout << "info string Could not allocate Hash" << std::endl;
+                    return;
+                }
+            }
+            m_Settings.HashBytes = bytes;
         }
         else if (name == "use nnue" && value != nullptr)
         {
@@ -430,62 +466,120 @@ namespace Storm
 
     void CommandManager::Go(const std::vector<std::string>& args)
     {
-        if (args.size() > 0)
+        if (m_Searching)
+            return;
+
+        SearchLimits limits;
+        bool restrictRoot = false;
+        bool readingRootMoves = false;
+        std::unordered_set<std::string> rootMoves;
+        for (size_t i = 0; i < args.size(); ++i)
         {
-            SearchLimits limits;
-
-            size_t moveStartIndex = 0;
-            for (size_t i = 0; i < args.size(); i++)
+            const auto& token = args[i];
+            if (token == "searchmoves")
             {
-                const std::string& token = args[i];
-                if (token == "wtime" && i + 1 < args.size())
-                    limits.WhiteTime = std::stoi(args[++i]);
-                else if (token == "btime" && i + 1 < args.size())
-                    limits.BlackTime = std::stoi(args[++i]);
-                else if (token == "winc" && i + 1 < args.size())
-                    limits.WhiteIncrement = std::stoi(args[++i]);
-                else if (token == "binc" && i + 1 < args.size())
-                    limits.BlackIncrement = std::stoi(args[++i]);
-                else if (token == "movestogo" && i + 1 < args.size())
-                    limits.MovesToGo = std::stoi(args[++i]);
+                restrictRoot = readingRootMoves = true;
+                continue;
+            }
+            int* limit = nullptr;
+            if (token == "wtime")
+                limit = &limits.WhiteTime;
+            else if (token == "btime")
+                limit = &limits.BlackTime;
+            else if (token == "winc")
+                limit = &limits.WhiteIncrement;
+            else if (token == "binc")
+                limit = &limits.BlackIncrement;
+            else if (token == "movestogo")
+                limit = &limits.MovesToGo;
+            else if (token == "movetime")
+                limit = &limits.Milliseconds;
+            else if (token == "depth")
+                limit = &limits.Depth;
+            else if (token == "nodes")
+                limit = &limits.Nodes;
 
-                else if (token == "movetime" && i + 1 < args.size())
-                    limits.Milliseconds = std::stoi(args[++i]);
-                else if (token == "depth" && i + 1 < args.size())
-                    limits.Depth = std::stoi(args[++i]);
-                else if (token == "nodes" && i + 1 < args.size())
-                    limits.Nodes = std::stoi(args[++i]);
-
-                else if (token == "infinite" || token == "ponder")
-                    limits.Infinite = true;
-                else
+            if (limit)
+            {
+                readingRootMoves = false;
+                if (i + 1 < args.size())
                 {
-                    moveStartIndex = i;
-                    break;
+                    const auto& valueText = args[i + 1];
+                    const char* end = valueText.data() + valueText.size();
+                    int value = 0;
+                    const auto result = std::from_chars(valueText.data(), end, value);
+                    if (result.ptr == end && result.ec == std::errc{} && value >= 0)
+                    {
+                        *limit = value;
+                        ++i;
+                    }
+                    else if (result.ptr == end && result.ec == std::errc::result_out_of_range &&
+                             !valueText.empty() && valueText[0] != '-')
+                    {
+                        // The public SearchLimits representation is int. Keep other
+                        // valid limits (e.g. movetime) and avoid throwing or dropping the whole search.
+                        *limit = std::numeric_limits<int>::max();
+                        ++i;
+                    }
+                    // Do not consume a following keyword when an argument is missing.
                 }
             }
-
-            if (!m_Searching)
+            else if (token == "infinite")
             {
-                std::unordered_set<Move> includedMoves =
-                  moveStartIndex > 0 ? GetMoveList(args, moveStartIndex) : std::unordered_set<Move> {};
-                limits.Only = includedMoves;
-                if (m_SearchThread.joinable())
-                    m_SearchThread.join();
-                m_CancelSearch = false;
-                m_Searching = true;
-                m_SearchThread = std::thread(
-                  [this, limits]()
-                  {
-                      BestMove bestMove = m_Search.SearchBestMoveCancellable(m_CurrentPosition, limits, m_CancelSearch);
-                      m_Searching = false;
-                      std::cout << "bestmove " << (bestMove.Move == MOVE_NONE ? "0000" : UCI::FormatMove(bestMove.Move));
-                      if (bestMove.PonderMove != MOVE_NONE)
-                          std::cout << " ponder " << UCI::FormatMove(bestMove.PonderMove);
-                      std::cout << std::endl;
-                  });
+                readingRootMoves = false;
+                limits.Infinite = true;
+            }
+            else if (readingRootMoves)
+            {
+                // Match against generated legal moves below; never treat an arbitrary
+                // keyword or an invalid square as an encoded move.
+                rootMoves.insert(token);
+            }
+            // Ignore unfamiliar modifiers without swallowing later valid limits.
+        }
+
+        if (limits.Depth > 0)
+            limits.Depth = std::min(limits.Depth, MAX_PLY - 1);
+        // A plain go without a budget is analysis.
+        // On a solved position, keep the result until the GUI sends stop.
+        if (limits.Depth <= 0 && limits.Nodes <= 0 && limits.Milliseconds < 0 &&
+            limits.WhiteTime < 0 && limits.BlackTime < 0 && !restrictRoot)
+            limits.Infinite = true;
+
+        if (restrictRoot)
+        {
+            for (Move move : GetLegalMoves(m_CurrentPosition))
+            {
+                if (rootMoves.count(UCI::FormatMove(move)))
+                    limits.Only.insert(move);
             }
         }
+
+        if (m_SearchThread.joinable())
+            m_SearchThread.join();
+        m_CancelSearch = false;
+        m_Searching = true;
+        m_SearchThread = std::thread(
+          [this, limits, restrictRoot]()
+          {
+              BestMove bestMove{MOVE_NONE, MOVE_NONE};
+              if (!restrictRoot || !limits.Only.empty())
+                  bestMove = m_Search.SearchBestMoveCancellable(m_CurrentPosition, limits, m_CancelSearch);
+              // Finite depth/mate can exhaust the work even during infinite search.
+              // The GUI still owns when the result may be released.
+              if (limits.Infinite)
+              {
+                  std::unique_lock<std::mutex> lock(m_SearchStopMutex);
+                  m_SearchStopSignal.wait(lock, [this]() { return m_CancelSearch.load(); });
+              }
+              m_Searching = false;
+              std::string response = "bestmove ";
+              response += bestMove.Move == MOVE_NONE ? "0000" : UCI::FormatMove(bestMove.Move);
+              if (bestMove.PonderMove != MOVE_NONE)
+                  response += " ponder " + UCI::FormatMove(bestMove.PonderMove);
+              std::lock_guard<std::mutex> lock(UciOutputMutex);
+              std::cout << response << std::endl;
+          });
     }
 
     void CommandManager::Moves()
@@ -556,7 +650,7 @@ namespace Storm
     {
         const TranspositionTable& tt = m_Search.GetTranspositionTable();
         bool ttHit;
-        TranspositionTableEntry* entry = tt.GetEntry(m_CurrentPosition.Hash, ttHit);
+        TranspositionTableEntry* entry = tt.GetEntry(m_CurrentPosition.GetTranspositionHash(), ttHit);
         if (ttHit)
         {
             std::cout << "Transposition Table Entry:" << std::endl;
@@ -580,7 +674,11 @@ namespace Storm
     {
         if (m_SearchThread.joinable())
         {
-            m_CancelSearch = true;
+            {
+                std::lock_guard<std::mutex> lock(m_SearchStopMutex);
+                m_CancelSearch = true;
+            }
+            m_SearchStopSignal.notify_all();
             m_SearchThread.join();
         }
     }
@@ -589,18 +687,6 @@ namespace Storm
     {
         Stop();
         exit(0);
-    }
-
-    std::unordered_set<Move> CommandManager::GetMoveList(const std::vector<std::string>& args, int offset) const
-    {
-        std::unordered_set<Move> includedMoves;
-        for (int i = offset; i < args.size(); i++)
-        {
-            Move mv = UCI::CreateMoveFromString(m_CurrentPosition, args[i]);
-            if (mv != MOVE_NONE)
-                includedMoves.insert(mv);
-        }
-        return includedMoves;
     }
 
 }
