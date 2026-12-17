@@ -337,6 +337,32 @@ namespace Test
 		}
 	}*/
 
+    TEST_CASE("Classical pawn evaluation", "[Evaluation]")
+    {
+        Init();
+        const auto whitePassers = EvaluateDetailed(CreatePositionFromFEN("7k/8/8/3P4/2P5/8/8/K7 w - - 0 1"));
+        const auto blackPassers = EvaluateDetailed(CreatePositionFromFEN("k7/8/8/2p5/3p4/8/8/7K b - - 0 1"));
+        REQUIRE(whitePassers.Pawns[COLOR_WHITE][MIDGAME] == blackPassers.Pawns[COLOR_BLACK][MIDGAME]);
+        REQUIRE(whitePassers.Pawns[COLOR_WHITE][ENDGAME] == blackPassers.Pawns[COLOR_BLACK][ENDGAME]);
+
+        // The white e2 pawn only threatens Nd4 via e3 when e3 is empty. Black's e5 pawn rules out passers.
+        const auto blocked = EvaluateDetailed(CreatePositionFromFEN("7k/8/8/4p3/3n4/4R3/3PP3/4K3 w - - 0 1"));
+        const auto unblocked = EvaluateDetailed(CreatePositionFromFEN("7k/8/8/4p3/3n4/R7/3PP3/4K3 w - - 0 1"));
+        REQUIRE(unblocked.Pawns[COLOR_WHITE][MIDGAME] - blocked.Pawns[COLOR_WHITE][MIDGAME] ==
+                ThreatByProtectedPushedPawn[MIDGAME]);
+        REQUIRE(unblocked.Pawns[COLOR_WHITE][ENDGAME] - blocked.Pawns[COLOR_WHITE][ENDGAME] ==
+                ThreatByProtectedPushedPawn[ENDGAME]);
+
+        const auto kingNear = EvaluateDetailed(CreatePositionFromFEN("7k/8/8/2KP4/8/8/8/8 w - - 0 1"));
+        const auto kingFar = EvaluateDetailed(CreatePositionFromFEN("7k/8/8/3P4/8/8/2K5/8 w - - 0 1"));
+        REQUIRE(kingNear.Pawns[COLOR_WHITE][ENDGAME] > kingFar.Pawns[COLOR_WHITE][ENDGAME]);
+        REQUIRE(kingNear.Pawns[COLOR_WHITE][MIDGAME] == kingFar.Pawns[COLOR_WHITE][MIDGAME]);
+
+        auto start = CreateStartingPosition();
+        start.SetNetworkEnabled(false);
+        REQUIRE(Evaluate(start) == Tempo * 3 / 4);
+    }
+
     TEST_CASE("PGN", "[FORMATTING]")
     {
         Init();

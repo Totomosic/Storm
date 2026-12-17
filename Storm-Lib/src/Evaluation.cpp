@@ -101,6 +101,12 @@ namespace Storm
         result.Material[C][ENDGAME] = eg;
     }
 
+    // Normalize the handcrafted centipawn scale without changing the NNUE path.
+    constexpr ValueType ScaleClassicalScore(ValueType score)
+    {
+        return score * 3 / 4;
+    }
+
     template<Color C>
     void EvaluatePawns(const Position& position, EvaluationResult& result, const EvaluationData& data)
     {
@@ -109,7 +115,8 @@ namespace Storm
         ValueType mg = 0;
         ValueType eg = 0;
 
-        BitBoard pawns = position.GetPieces(C, PIECE_PAWN);
+        const BitBoard ownPawns = position.GetPieces(C, PIECE_PAWN);
+        BitBoard pawns = ownPawns;
         BitBoard enemyPawns = position.GetPieces(OtherColor(C), PIECE_PAWN);
         while (pawns)
         {
@@ -117,16 +124,54 @@ namespace Storm
             mg += GetPieceSquareValue<C, PIECE_PAWN, MIDGAME>(square);
             eg += GetPieceSquareValue<C, PIECE_PAWN, ENDGAME>(square);
 
-            if (IsPassedPawn<C>(square, enemyPawns))
+            const File file = FileOf(square);
+            const Rank rank = RankOf(square);
+            const Rank relativeRank = RelativeRank<C>(rank);
+            const BitBoard squareBB = GetSquareBB(square);
+            const BitBoard adjacentFiles = Shift<EAST>(FILE_MASKS[file]) | Shift<WEST>(FILE_MASKS[file]);
+            const bool supported = IsSupportedPawn<C>(square, ownPawns);
+            if (!(ownPawns & adjacentFiles))
             {
-                Rank rank = RankOf(square);
-                mg += GetPassedPawnValue<C, MIDGAME>(rank);
-                eg += GetPassedPawnValue<C, ENDGAME>(rank);
-                if (IsSupportedPawn<C>(square, pawns))
+                mg -= 12;
+                eg -= 15;
+            }
+
+            const BitBoard push = Shift<Up>(squareBB);
+            // Only the front pawn on a doubled file has a clear route past enemy pawns.
+            const bool passed = IsPassedPawn<C>(square, enemyPawns) &&
+                                !(ownPawns & FILE_MASKS[file] & InFrontOrEqual<C>(rank) & ~squareBB);
+            if (passed)
+            {
+                int passedMg = GetPassedPawnValue<C, MIDGAME>(rank);
+                int passedEg = GetPassedPawnValue<C, ENDGAME>(rank);
+                if (supported)
                 {
-                    mg += SupportedPassedPawn[MIDGAME];
-                    eg += SupportedPassedPawn[ENDGAME];
+                    passedMg += (SupportedPassedPawn[MIDGAME] * int(relativeRank)) / 5;
+                    passedEg += (SupportedPassedPawn[ENDGAME] * int(relativeRank)) / 5;
                 }
+                if (push & position.GetPieces())
+                {
+                    passedMg = passedMg * 2 / 3;
+                    passedEg = passedEg * 2 / 3;
+                }
+                if (relativeRank >= RANK_4)
+                {
+                    // Evaluate a king's ability to reach the pawn's next square, not its current square.
+                    const SquareIndex stop = LeastSignificantBit(push);
+                    auto kingDistance = [stop](SquareIndex king)
+                    {
+                        return std::max(std::abs(FileOf(king) - FileOf(stop)), std::abs(RankOf(king) - RankOf(stop)));
+                    };
+                    passedEg += (kingDistance(position.GetKingSquare(OtherColor(C))) -
+                                 kingDistance(position.GetKingSquare(C))) * (int(relativeRank) - 2) * 4;
+                }
+                mg += passedMg;
+                eg += passedEg;
+            }
+            else if (supported)
+            {
+                mg += 2 * int(relativeRank);
+                eg += 3 * int(relativeRank);
             }
         }
 
@@ -138,7 +183,7 @@ namespace Storm
         mg += threatenedPieces * ThreatByProtectedPawn[MIDGAME];
         eg += threatenedPieces * ThreatByProtectedPawn[ENDGAME];
 
-        BitBoard pushedSafePawnAttacks = GetPawnAttacks<C>(Shift<Up>(position.GetPieces(C, PIECE_PAWN)) & safeArea);
+        BitBoard pushedSafePawnAttacks = GetPawnAttacks<C>(Shift<Up>(ownPawns) & ~position.GetPieces() & safeArea);
         int threatenedByPush = Popcount(nonPawnEnemies & pushedSafePawnAttacks);
 
         mg += threatenedByPush * ThreatByProtectedPushedPawn[MIDGAME];
@@ -146,11 +191,9 @@ namespace Storm
 
         for (File file = FILE_A; file < FILE_MAX; file++)
         {
-            if (MoreThanOne(FILE_MASKS[file] & position.GetPieces(C, PIECE_PAWN)))
-            {
-                mg -= DoubledPawnPenalty[MIDGAME];
-                eg -= DoubledPawnPenalty[ENDGAME];
-            }
+            const int extra = std::max(0, Popcount(FILE_MASKS[file] & ownPawns) - 1);
+            mg -= extra * DoubledPawnPenalty[MIDGAME];
+            eg -= extra * DoubledPawnPenalty[ENDGAME];
         }
 
         result.Pawns[C][MIDGAME] = mg;
@@ -472,7 +515,7 @@ namespace Storm
         if (position.IsNetworkEnabled())
             eval = NNUE::EvaluateNNUE(position, true);
         else
-            eval = EvaluateDetailed(position).Result(position.ColorToMove);
+            eval = ScaleClassicalScore(EvaluateDetailed(position).Result(position.ColorToMove));
         eval = eval * (100 - position.HalfTurnsSinceCaptureOrPush) / 100;
         return eval;
     }
@@ -535,7 +578,7 @@ namespace Storm
         format += "          Total | " + FORMAT_TABLE_ROW(totals, SCORE_LENGTH) + "\n";
         format += "\n";
         format += "Game stage: " + std::to_string(result.Stage) + " / " + std::to_string(GameStageMax) + '\n';
-        format += "Total evaluation: " + std::to_string(result.Result(COLOR_WHITE)) + " (white side)";
+        format += "Total evaluation: " + std::to_string(ScaleClassicalScore(result.Result(COLOR_WHITE))) + " (white side)";
         return format;
 #undef FORMAT_TABLE_ROW
     }
