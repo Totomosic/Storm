@@ -119,6 +119,7 @@ namespace Storm
             if (m_UndoMove != MOVE_NONE && !m_Searching)
             {
                 m_CurrentPosition.UndoMove(m_UndoMove, m_Undo);
+                m_Search.PopPosition();
                 m_UndoMove = MOVE_NONE;
             }
             else
@@ -142,8 +143,7 @@ namespace Storm
 
     CommandManager::~CommandManager()
     {
-        if (m_SearchThread.joinable())
-            m_SearchThread.join();
+        Stop();
     }
 
     void CommandManager::ExecuteCommand(const std::string& uciCommand)
@@ -258,8 +258,7 @@ namespace Storm
         if (!m_Searching)
         {
             m_Search.Reset();
-            m_CurrentPosition = CreateStartingPosition();
-            m_CurrentPosition.SetNetworkEnabled(m_UsingNNUE);
+            SetPosition(CreateStartingPosition());
         }
     }
 
@@ -273,6 +272,8 @@ namespace Storm
 
     void CommandManager::SetOption(std::string name, const std::string* value)
     {
+        if (m_Searching)
+            return;
         std::transform(name.begin(), name.end(), name.begin(), [](char c) { return std::tolower(c); });
         if (name == "multipv" && value != nullptr)
         {
@@ -337,14 +338,19 @@ namespace Storm
         m_Search.SetSettings(m_Settings);
     }
 
+    void CommandManager::SetPosition(Position position)
+    {
+        m_CurrentPosition = position;
+        m_CurrentPosition.Reset(&m_StateInfo);
+        m_CurrentPosition.SetNetworkEnabled(m_UsingNNUE);
+        m_Search.ClearPositionHistory();
+        m_UndoMove = MOVE_NONE;
+    }
+
     void CommandManager::SetPositionFen(const std::string& fen)
     {
         if (!m_Searching)
-        {
-            // m_Search.Reset();
-            m_CurrentPosition = CreatePositionFromFEN(fen);
-            m_CurrentPosition.SetNetworkEnabled(m_UsingNNUE);
-        }
+            SetPosition(CreatePositionFromFEN(fen));
     }
 
     void CommandManager::ApplyMoves(const std::vector<std::string>& moves)
@@ -370,10 +376,10 @@ namespace Storm
                     {
                         if (m_CurrentPosition.IsLegal(move))
                         {
-                            StateInfo st;
-                            m_CurrentPosition.ApplyMove(move, st, &m_Undo);
-                            m_UndoMove = move;
                             m_Search.PushPosition(m_CurrentPosition.Hash);
+                            m_CurrentPosition.Reset(&m_StateInfo);
+                            m_CurrentPosition.ApplyMove(move, m_MoveStateInfo, &m_Undo);
+                            m_UndoMove = move;
                             legal = true;
                         }
                         break;
@@ -392,20 +398,21 @@ namespace Storm
     void CommandManager::Eval()
     {
         StateInfo st;
-        m_CurrentPosition.Reset(&st);
+        Position position = m_CurrentPosition;
+        position.Reset(&st);
 
         if (m_UsingNNUE)
         {
-            std::cout << FormatNNUEEvaluation(m_CurrentPosition) << std::endl;
-            if (m_CurrentPosition.IsNetworkEnabled())
+            std::cout << FormatNNUEEvaluation(position) << std::endl;
+            if (position.IsNetworkEnabled())
                 std::cout << "NNUE evaluation: "
-                          << NNUE::EvaluateNNUE(m_CurrentPosition, true) *
-                               (m_CurrentPosition.ColorToMove == COLOR_WHITE ? 1 : -1)
+                          << NNUE::EvaluateNNUE(position, true) *
+                               (position.ColorToMove == COLOR_WHITE ? 1 : -1)
                           << " (white side)" << std::endl;
         }
         else
         {
-            EvaluationResult evaluation = EvaluateDetailed(m_CurrentPosition);
+            EvaluationResult evaluation = EvaluateDetailed(position);
             std::cout << FormatEvaluation(evaluation) << std::endl;
         }
     }
@@ -415,8 +422,9 @@ namespace Storm
         if (!m_Searching)
         {
             StateInfo st;
-            m_CurrentPosition.Reset(&st);
-            m_Search.Perft(m_CurrentPosition, depth);
+            Position position = m_CurrentPosition;
+            position.Reset(&st);
+            m_Search.Perft(position, depth);
         }
     }
 
@@ -425,7 +433,6 @@ namespace Storm
         if (args.size() > 0)
         {
             SearchLimits limits;
-            m_CurrentPosition.Reset(&m_StateInfo);
 
             size_t moveStartIndex = 0;
             for (size_t i = 0; i < args.size(); i++)
@@ -463,18 +470,19 @@ namespace Storm
                 std::unordered_set<Move> includedMoves =
                   moveStartIndex > 0 ? GetMoveList(args, moveStartIndex) : std::unordered_set<Move> {};
                 limits.Only = includedMoves;
-                m_Searching = true;
                 if (m_SearchThread.joinable())
                     m_SearchThread.join();
+                m_CancelSearch = false;
+                m_Searching = true;
                 m_SearchThread = std::thread(
                   [this, limits]()
                   {
-                      BestMove bestMove = m_Search.SearchBestMove(m_CurrentPosition, limits);
-                      std::cout << "bestmove " << UCI::FormatMove(bestMove.Move);
+                      BestMove bestMove = m_Search.SearchBestMoveCancellable(m_CurrentPosition, limits, m_CancelSearch);
+                      m_Searching = false;
+                      std::cout << "bestmove " << (bestMove.Move == MOVE_NONE ? "0000" : UCI::FormatMove(bestMove.Move));
                       if (bestMove.PonderMove != MOVE_NONE)
                           std::cout << " ponder " << UCI::FormatMove(bestMove.PonderMove);
                       std::cout << std::endl;
-                      m_Searching = false;
                   });
             }
         }
@@ -570,9 +578,9 @@ namespace Storm
 
     void CommandManager::Stop()
     {
-        if (m_Searching)
+        if (m_SearchThread.joinable())
         {
-            m_Search.Stop();
+            m_CancelSearch = true;
             m_SearchThread.join();
         }
     }

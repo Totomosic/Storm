@@ -17,10 +17,12 @@ namespace Storm
         OpeningBook m_OpeningBook;
 
         StateInfo m_StateInfo;
+        StateInfo m_MoveStateInfo;
         Position m_CurrentPosition;
         Search m_Search;
         SearchSettings m_Settings;
         std::atomic<bool> m_Searching;
+        std::atomic_bool m_CancelSearch{false};
         std::thread m_SearchThread;
 
         Move m_UndoMove;
@@ -39,6 +41,7 @@ namespace Storm
         void NewGame();
         void PrintBoard();
         void SetOption(std::string name, const std::string* value);
+        void SetPosition(Position position);
         void SetPositionFen(const std::string& fen);
         void ApplyMoves(const std::vector<std::string>& moves);
         void Eval();

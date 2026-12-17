@@ -1,4 +1,6 @@
 #pragma once
+#include <atomic>
+#include <deque>
 #include <functional>
 
 #include "EvalConstants.h"
@@ -70,7 +72,7 @@ namespace Storm
             SearchStack Stack[MAX_PLY + StackOffset + 1];
             Move PvBuffer[MAX_PLY + 1];
             std::unique_ptr<ZobristHash[]> PositionHistory = nullptr;
-            size_t Nodes = 0;
+            std::atomic_size_t Nodes{0};
             int Depth = 0;
             int SelDepth = 0;
             int PvIndex = 0;
@@ -95,9 +97,11 @@ namespace Storm
         SearchSettings m_Settings;
         std::vector<ZobristHash> m_PositionHistory;
         std::atomic_bool m_ShouldStop;
-        bool m_Stopped;
+        std::atomic_bool m_Stopped;
+        std::atomic_size_t m_LimitedNodes{0};
+        const std::atomic_bool* m_Cancelled = nullptr;
         bool m_EnableLogging;
-        std::vector<Thread> m_Threads;
+        std::deque<Thread> m_Threads;
 
     public:
         Search();
@@ -122,9 +126,19 @@ namespace Storm
             m_Settings = settings;
         }
 
+        // Record positions before each played move; the search adds its own root position.
         void PushPosition(const ZobristHash& hash);
+        void PopPosition();
+        void ClearPositionHistory();
         void Ponder(const Position& position, SearchLimits limits, const SearchCallback& callback = {});
         BestMove SearchBestMove(const Position& position, SearchLimits limits, const SearchCallback& callback = {});
+#ifndef SWIG
+        // The caller owns this flag and may set it before the worker enters the search.
+        BestMove SearchBestMoveCancellable(const Position& position,
+          SearchLimits limits,
+          const std::atomic_bool& cancelled,
+          const SearchCallback& callback = {});
+#endif
         size_t Perft(const Position& position, int depth);
 
         inline void Reset()
@@ -135,6 +149,11 @@ namespace Storm
         void Stop();
 
     private:
+        BestMove SearchPosition(const Position& position,
+          SearchLimits limits,
+          const std::atomic_bool* cancelled,
+          const SearchCallback& callback);
+        bool TryVisitNode(Thread* thread);
         size_t PerftPosition(Position& position, int depth);
         BestMove BeginSearch(Position& position, int depth, const SearchCallback& callback);
         void IterativeDeepeningSearch(Thread* thread, int maxDepth, const SearchCallback& callback);
@@ -157,10 +176,12 @@ namespace Storm
 
         inline size_t GetTotalNodes() const
         {
+            if (m_Limits.Nodes > 0 && !m_Limits.Infinite)
+                return m_LimitedNodes.load(std::memory_order_relaxed);
             size_t count = 0;
             for (const Thread& thread : m_Threads)
             {
-                count += thread.Nodes;
+                count += thread.Nodes.load(std::memory_order_relaxed);
             }
             return count;
         }

@@ -64,6 +64,17 @@ namespace Storm
         m_PositionHistory.push_back(hash);
     }
 
+    void Search::PopPosition()
+    {
+        if (!m_PositionHistory.empty())
+            m_PositionHistory.pop_back();
+    }
+
+    void Search::ClearPositionHistory()
+    {
+        m_PositionHistory.clear();
+    }
+
     void Search::Ponder(
       const Position& position, SearchLimits limits, const std::function<void(const SearchResult&)>& callback)
     {
@@ -74,11 +85,32 @@ namespace Storm
     BestMove Search::SearchBestMove(
       const Position& position, SearchLimits limits, const std::function<void(const SearchResult&)>& callback)
     {
+        return SearchPosition(position, limits, nullptr, callback);
+    }
+
+    BestMove Search::SearchBestMoveCancellable(const Position& position,
+      SearchLimits limits,
+      const std::atomic_bool& cancelled,
+      const SearchCallback& callback)
+    {
+        return SearchPosition(position, limits, &cancelled, callback);
+    }
+
+    BestMove Search::SearchPosition(const Position& position,
+      SearchLimits limits,
+      const std::atomic_bool* cancelled,
+      const SearchCallback& callback)
+    {
+        m_Cancelled = cancelled;
         StateInfo st;
         Position pos = position;
         pos.Reset(&st);
         m_Limits = limits;
-        return BeginSearch(pos, limits.Depth > 0 && !limits.Infinite ? limits.Depth : MAX_PLY, callback);
+        auto result = BeginSearch(pos, limits.Depth > 0 && !limits.Infinite ? limits.Depth : MAX_PLY, callback);
+        m_Cancelled = nullptr;
+        if (m_EnableLogging && !limits.Infinite && limits.Nodes > 0)
+            std::cout << "info nodes " << GetTotalNodes() << std::endl;
+        return result;
     }
 
     size_t Search::Perft(const Position& pos, int depth)
@@ -157,12 +189,15 @@ namespace Storm
     {
         m_Stopped = false;
         m_ShouldStop = false;
+        m_LimitedNodes.store(0, std::memory_order_relaxed);
 
         if (m_Settings.HashBytes > 0 && !m_TranspositionTable.IsSameSize(m_Settings.HashBytes))
             m_TranspositionTable.SetSize(m_Settings.HashBytes);
 
         InitTimeManagement(position);
         CreateAndInitializeThreads(position, m_Settings.Threads);
+        if (m_Threads[0].RootMoves.empty())
+            return {MOVE_NONE, MOVE_NONE};
 
         std::vector<std::thread> threads;
         for (int i = 1; i < m_Threads.size(); i++)
@@ -200,8 +235,8 @@ namespace Storm
     {
         SearchStack* stack = thread->Stack + Thread::StackOffset;
 
-        int multipv = std::clamp(
-          m_Settings.MultiPv, GetMultiPv(m_Settings.SkillLevel), std::min(20, (int)thread->RootMoves.size()));
+        int multipv = std::min(
+          std::max(m_Settings.MultiPv, GetMultiPv(m_Settings.SkillLevel)), std::min(20, (int)thread->RootMoves.size()));
 
         int depthSinceMoveChange = 0;
         float evalAverage = 0;
@@ -232,10 +267,11 @@ namespace Storm
             if (thread->RootMoves.size() == 1 && (m_Limits.WhiteTime > 0 || m_Limits.BlackTime > 0))
                 break;
 
-            if (thread->IsMain() && (m_Limits.WhiteTime > 0 || m_Limits.BlackTime > 0))
+            if (thread->IsMain() && !m_Limits.Infinite && m_Limits.Milliseconds < 0 &&
+                (m_Limits.WhiteTime >= 0 || m_Limits.BlackTime >= 0))
             {
                 int64_t depthTime = m_TimeManager.ElapsedMs();
-                if (m_TimeManager.RemainingAllocatedTime() < depthTime && !m_Limits.Infinite)
+                if (m_TimeManager.RemainingAllocatedTime() < depthTime)
                     break;
 
                 evalAverage += (thread->RootMoves[0].Score - evalAverage) * (thread->Depth < 8 ? 1.0f : 0.1f);
@@ -352,6 +388,9 @@ namespace Storm
     ValueType Search::AlphaBetaSearch(
       Thread* thread, SearchStack* stack, int depth, ValueType alpha, ValueType beta, bool cutNode)
     {
+        if (ShouldStopSearch(thread))
+            return VALUE_NONE;
+
         constexpr int FirstMoveIndex = 1;
         Position& position = thread->Position;
         const bool IsRoot = IsPvNode && stack->Ply == 0;
@@ -476,6 +515,8 @@ namespace Storm
                 stack->StaticEvaluation >= beta && position.GetNonPawnMaterial() >= 2 * RookValueEg &&
                 !IsMateScore(stack->StaticEvaluation))
             {
+                if (!TryVisitNode(thread))
+                    return VALUE_NONE;
                 UndoInfo undo;
                 position.ApplyNullMove(st, &undo);
 
@@ -506,6 +547,8 @@ namespace Storm
                 {
                     if (move != stack->SkipMove && position.IsLegal(move))
                     {
+                        if (!TryVisitNode(thread))
+                            return VALUE_NONE;
                         stack->CurrentMove = move;
                         position.ApplyMove(move, st, &undo);
                         (stack + 1)->Position = position;
@@ -615,9 +658,10 @@ namespace Storm
 
             size_t preHash = position.Hash.Hash;
 
+            if (!TryVisitNode(thread))
+                return VALUE_NONE;
             position.ApplyMove(move, st, &undo, givesCheck);
             (stack + 1)->Position = position;
-            ++thread->Nodes;
 
             size_t postHash = position.Hash.Hash;
 
@@ -746,6 +790,8 @@ namespace Storm
     {
         STORM_ASSERT(alpha < beta, "Invalid bounds");
         STORM_ASSERT(stack->SkipMove == MOVE_NONE, "Invalid skip move");
+        if (ShouldStopSearch(thread))
+            return VALUE_NONE;
         Position& position = thread->Position;
         const bool inCheck = position.InCheck();
 
@@ -832,8 +878,9 @@ namespace Storm
                     continue;
             }
 
+            if (!TryVisitNode(thread))
+                return VALUE_NONE;
             position.ApplyMove(move, st, &undo, givesCheck);
-            ++thread->Nodes;
             stack->CurrentMove = move;
             pv[0] = MOVE_NONE;
             ValueType value = -QuiescenceSearch<IsPvNode>(thread, stack + 1, 0, -beta, -alpha, cutNode);
@@ -887,42 +934,57 @@ namespace Storm
 
     bool Search::IsDraw(const Position& position, SearchStack* stack) const
     {
-        if (position.HalfTurnsSinceCaptureOrPush >= 100 || InsufficientMaterial(position))
-            return true;
-        size_t size = stack->Ply + m_PositionHistory.size();
-        if (stack && stack->Ply + m_PositionHistory.size() >= 8)
+        if (position.HalfTurnsSinceCaptureOrPush >= 100)
         {
-            int ply = 2;
-            ZobristHash hash = position.Hash;
-            int count = 0;
-            while (ply <= position.HalfTurnsSinceCaptureOrPush && ply < size)
-            {
-                if (*(stack->PositionHistory - ply) == hash)
-                {
-                    count++;
-                    if (count >= 1)   // 2
-                        return true;
-                }
-                ply += 2;
-            }
+            // Checkmate takes precedence over a draw; an in-check position may still have an evasion.
+            if (!position.InCheck())
+                return true;
+            Move moves[MAX_MOVES];
+            MoveList legal(moves);
+            legal.FillLegal<ALL>(position);
+            return legal.begin() != legal.end();
+        }
+        if (InsufficientMaterial(position))
+            return true;
+
+        size_t priorPositions = stack->Ply + m_PositionHistory.size();
+        // As a search heuristic, treat the first repetition along this line as a draw.
+        for (int ply = 2; ply <= position.HalfTurnsSinceCaptureOrPush && size_t(ply) <= priorPositions; ply += 2)
+        {
+            if (stack->PositionHistory[-ply] == position.Hash)
+                return true;
         }
         return false;
     }
 
+    bool Search::TryVisitNode(Thread* thread)
+    {
+        if (ShouldStopSearch(thread))
+            return false;
+        if (!m_Limits.Infinite && m_Limits.Nodes > 0)
+        {
+            // Reserve one of the shared node slots before descending, including on helper threads.
+            size_t nodes = m_LimitedNodes.load(std::memory_order_relaxed);
+            do
+            {
+                if (nodes >= size_t(m_Limits.Nodes))
+                {
+                    m_Stopped = true;
+                    return false;
+                }
+            } while (!m_LimitedNodes.compare_exchange_weak(nodes, nodes + 1, std::memory_order_relaxed));
+        }
+        // A worker alone writes its own counter; the UCI thread may sample it for reporting.
+        thread->Nodes.store(thread->Nodes.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+        return true;
+    }
+
     bool Search::ShouldStopSearch(Thread* thread) const
     {
-        if (m_Limits.Infinite)
-            return m_ShouldStop || m_Stopped;
-        if (thread->Nodes & 2048)
-        {
-            if (m_TimeManager.IsSearchComplete())
-                return true;
-            if (m_Limits.Nodes > 0)
-            {
-                return thread->Nodes >= m_Limits.Nodes;
-            }
-        }
-        return m_ShouldStop || m_Stopped;
+        if (m_ShouldStop || m_Stopped || (m_Cancelled && m_Cancelled->load(std::memory_order_relaxed)))
+            return true;
+        return !m_Limits.Infinite && (thread->Nodes.load(std::memory_order_relaxed) & 63) == 0 &&
+            m_TimeManager.IsSearchComplete();
     }
 
     int Search::SelectBestMoveIndex(Thread* thread, int multipv, int skillLevel) const
@@ -953,27 +1015,36 @@ namespace Storm
 
     void Search::InitTimeManagement(const Position& position)
     {
-        if (m_Limits.Milliseconds > 0 && !m_Limits.Infinite)
+        m_TimeManager.ClearTimeLimit();
+        if (!m_Limits.Infinite)
         {
-            m_TimeManager.SetOptimalTime(m_Limits.Milliseconds);
-            m_TimeManager.SetMaxTime(m_Limits.Milliseconds);
-        }
-        else
-        {
-            int colorTime = position.ColorToMove == COLOR_WHITE ? m_Limits.WhiteTime : m_Limits.BlackTime;
-            int colorIncrement =
-              position.ColorToMove == COLOR_WHITE ? m_Limits.WhiteIncrement : m_Limits.BlackIncrement;
-            int allocatedTime = 0;
-
-            if (colorIncrement > 0)
-                allocatedTime = int(colorTime * (1 + position.TotalTurns / 40.0f) / 16 + colorIncrement);
-            if (m_Limits.MovesToGo > 0)
-                allocatedTime = colorTime / (std::min(m_Limits.MovesToGo, 100) + 1) * 3 / 2;
+            if (m_Limits.Milliseconds >= 0)
+            {
+                // A fixed movetime is already the full search budget, not the game clock.
+                m_TimeManager.SetOptimalTime(m_Limits.Milliseconds);
+                m_TimeManager.SetMaxTime(m_Limits.Milliseconds);
+            }
             else
-                allocatedTime = colorTime / 20;
+            {
+                int colorTime = position.ColorToMove == COLOR_WHITE ? m_Limits.WhiteTime : m_Limits.BlackTime;
+                if (colorTime >= 0)
+                {
+                    int64_t allocatedTime = colorTime / 20;
+                    if (m_Limits.MovesToGo > 0)
+                        allocatedTime = int64_t(colorTime) * 3 / (2 * (std::min(m_Limits.MovesToGo, 100) + 1));
+                    else
+                    {
+                        int increment =
+                          position.ColorToMove == COLOR_WHITE ? m_Limits.WhiteIncrement : m_Limits.BlackIncrement;
+                        if (increment > 0)
+                            allocatedTime = int64_t(colorTime * (1 + position.TotalTurns / 40.0) / 16 + increment);
+                    }
 
-            m_TimeManager.SetOptimalTime(allocatedTime);
-            m_TimeManager.SetMaxTime(colorTime);
+                    size_t overhead = std::min(MoveOverheadBufferMS, size_t(colorTime) / 4);
+                    m_TimeManager.SetOptimalTime(std::clamp<int64_t>(allocatedTime, 0, colorTime));
+                    m_TimeManager.SetMaxTime(size_t(colorTime) - overhead);
+                }
+            }
         }
         m_TimeManager.StartSearch();
     }

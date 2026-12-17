@@ -1,6 +1,8 @@
 #pragma once
 #include "Types.h"
+#include <atomic>
 #include <chrono>
+#include <limits>
 #include <iostream>
 
 #ifdef SWIG
@@ -18,11 +20,10 @@ namespace Storm
     private:
         int64_t m_Milliseconds = -1;
 
-        std::chrono::time_point<std::chrono::high_resolution_clock> m_StartTime;
-        std::chrono::time_point<std::chrono::high_resolution_clock> m_DepthStartTime;
-        size_t m_AllocatedTime;
-        size_t m_MaxTime;
-        float m_AllocatedTimeMultiplier;
+        std::chrono::steady_clock::time_point m_StartTime;
+        std::chrono::steady_clock::time_point m_DepthStartTime;
+        size_t m_MaxTime = 0;
+        std::atomic<float> m_AllocatedTimeMultiplier{1.0f};
 
     public:
         TimeManager();
@@ -30,14 +31,14 @@ namespace Storm
         inline size_t TotalElapsedMs() const
         {
             return std::chrono::duration_cast<std::chrono::milliseconds>(
-              std::chrono::high_resolution_clock::now() - m_StartTime)
+              std::chrono::steady_clock::now() - m_StartTime)
               .count();
         }
 
         inline size_t ElapsedMs() const
         {
             return std::chrono::duration_cast<std::chrono::milliseconds>(
-              std::chrono::high_resolution_clock::now() - m_DepthStartTime)
+              std::chrono::steady_clock::now() - m_DepthStartTime)
               .count();
         }
 
@@ -56,6 +57,11 @@ namespace Storm
             m_AllocatedTimeMultiplier = multiplier;
         }
 
+        inline void ClearTimeLimit()
+        {
+            m_Milliseconds = -1;
+        }
+
         inline size_t GetMaxTime() const
         {
             return m_MaxTime;
@@ -66,19 +72,17 @@ namespace Storm
 
         inline bool IsSearchComplete() const
         {
-            return TotalElapsedMs() >= GetAdjustedAllocatedTime() - MoveOverheadBufferMS;
+            return RemainingAllocatedTime() <= 0;
         }
 
         inline int64_t RemainingAllocatedTime() const
         {
-            return GetAdjustedAllocatedTime() - TotalElapsedMs() - MoveOverheadBufferMS;
+            if (m_Milliseconds < 0)
+                return std::numeric_limits<int64_t>::max();
+            const double adjusted = m_Milliseconds * double(m_AllocatedTimeMultiplier.load(std::memory_order_relaxed));
+            return int64_t(std::min(adjusted, double(m_MaxTime))) - int64_t(TotalElapsedMs());
         }
 
-    private:
-        inline size_t GetAdjustedAllocatedTime() const
-        {
-            return std::clamp(size_t(m_AllocatedTime * m_AllocatedTimeMultiplier), size_t(0ULL), m_MaxTime);
-        }
     };
 
 }

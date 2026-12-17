@@ -105,7 +105,7 @@ namespace Storm
 
     private:
         bool m_UseNetwork = false;
-        StateInfo* m_StateInfo;
+        StateInfo* m_StateInfo = nullptr;
 
     public:
         void Initialize();

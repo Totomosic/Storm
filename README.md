@@ -38,6 +38,11 @@ For now you should download a network from [https://tests.stockfishchess.org/nns
 2. Run `make -j<number_of_cores> Storm-Cli config=dist` to build Storm.
 3. Build outputs are located in the `bin` directory.
 
+## Testing on Linux:
+1. After generating the Makefiles, run `make -j<number_of_cores> Storm-Cli Storm-Test config=dist`.
+2. Run `./bin/Dist-linux-x86_64/Storm-Test/Storm-Test` for the library tests.
+3. Run `python3 Storm-Test/uci_regressions.py ./bin/Dist-linux-x86_64/Storm-Cli/Storm-Cli` to exercise the UCI executable.
+
 ## Building SWIG:
 On linux, must use the ```config=distshared``` when building.
 1. Install SWIG

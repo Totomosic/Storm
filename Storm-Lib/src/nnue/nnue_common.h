@@ -26,6 +26,7 @@
 #define USE_SSE2 1
 #endif
 
+#include <cstdint>
 #include <cstring>
 #include <iostream>
 #include <optional>

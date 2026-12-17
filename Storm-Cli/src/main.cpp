@@ -13,10 +13,7 @@ int main()
     CommandManager commands;
 
     char buffer[8192];
-    while (true)
-    {
-        std::cin.getline(buffer, sizeof(buffer));
+    while (std::cin.getline(buffer, sizeof(buffer)))
         commands.ExecuteCommand(buffer);
-    }
     return 0;
 }

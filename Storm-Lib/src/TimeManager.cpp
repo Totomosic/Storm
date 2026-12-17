@@ -3,19 +3,17 @@
 namespace Storm
 {
 
-    TimeManager::TimeManager() : m_Milliseconds(-1), m_StartTime(), m_AllocatedTime(0), m_AllocatedTimeMultiplier(1.0f)
-    {
-    }
+    TimeManager::TimeManager() = default;
 
     void TimeManager::StartSearch()
     {
-        m_StartTime = std::chrono::high_resolution_clock::now();
-        m_AllocatedTime = size_t(m_Milliseconds);
+        m_StartTime = std::chrono::steady_clock::now();
+        m_AllocatedTimeMultiplier.store(1.0f, std::memory_order_relaxed);
     }
 
     void TimeManager::StartNewDepth()
     {
-        m_DepthStartTime = std::chrono::high_resolution_clock::now();
+        m_DepthStartTime = std::chrono::steady_clock::now();
     }
 
 }

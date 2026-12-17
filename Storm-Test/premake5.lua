@@ -48,6 +48,7 @@ project "Storm-Test"
         defines
         {
             "STORM_PLATFORM_LINUX",
+            "CATCH_CONFIG_NO_POSIX_SIGNALS", -- Vendored Catch2 assumes MINSIGSTKSZ is constant.
             "STORM_BUILD_STATIC"
         }
 
