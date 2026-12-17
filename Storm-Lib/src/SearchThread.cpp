@@ -330,6 +330,7 @@ namespace Storm
         while (true)
         {
             int adjustedDepth = std::max(1, depth - betaCutoffs);
+            stack->ExtensionsLeft = GetSearchExtensionBudget(adjustedDepth);
             value = AlphaBetaSearch<true>(thread, stack, adjustedDepth, alpha, beta, false);
 
             std::stable_sort(thread->RootMoves.begin() + thread->PvIndex, thread->RootMoves.end());
@@ -412,12 +413,22 @@ namespace Storm
         constexpr int FirstMoveIndex = 1;
         Position& position = thread->Position;
         const bool IsRoot = IsPvNode && stack->Ply == 0;
-        const bool inCheck = position.InCheck();
-
         STORM_ASSERT(IsPvNode || alpha == beta - 1, "Invalid alpha beta bounds");
         STORM_ASSERT(alpha < beta, "Invalid alpha beta bounds");
         STORM_ASSERT(!(IsPvNode && cutNode), "Invalid configuration");
 
+        if (depth <= 0)
+            return QuiescenceSearch<IsPvNode>(thread, stack, depth, alpha, beta, cutNode);
+
+        stack->PositionHistory[0] = position.GetRepetitionHash();
+        if (!IsRoot && IsDraw(position, stack))
+            return VALUE_DRAW;
+
+        // The horizon is a leaf. Decide it before preparing any deeper frame.
+        if (stack->Ply >= MAX_PLY)
+            return Evaluate(position);
+
+        const bool inCheck = position.InCheck();
         StateInfo st;
         Move pv[MAX_PLY];
         Move quietMoves[MAX_MOVES];
@@ -433,18 +444,7 @@ namespace Storm
         (stack + 1)->SkipMove = MOVE_NONE;
         (stack + 2)->Killers[0] = (stack + 2)->Killers[1] = MOVE_NONE;
 
-        stack->PositionHistory[0] = position.GetRepetitionHash();
-
         ValueType originalAlpha = alpha;
-
-        if (depth <= 0)
-            return QuiescenceSearch<IsPvNode>(thread, stack, depth, alpha, beta, cutNode);
-
-        if (!IsRoot && IsDraw(position, stack))
-            return VALUE_DRAW;
-
-        if (stack->Ply >= MAX_PLY)
-            return Evaluate(position);
 
         if (stack->Ply >= thread->SelDepth)
             thread->SelDepth = stack->Ply + 1;
@@ -539,6 +539,7 @@ namespace Storm
                 position.ApplyNullMove(st, &undo);
 
                 (stack + 1)->PreviousArrival = COLOR_PIECE_NONE;
+                (stack + 1)->ExtensionsLeft = stack->ExtensionsLeft;
                 stack->CurrentMove = MOVE_NONE;
                 stack->MoveCount = FirstMoveIndex;
 
@@ -570,6 +571,7 @@ namespace Storm
                         stack->CurrentMove = move;
                         position.ApplyMove(move, st, &undo);
                         (stack + 1)->PreviousArrival = position.GetPieceOnSquare(GetToSquare(move));
+                        (stack + 1)->ExtensionsLeft = stack->ExtensionsLeft;
                         ValueType value =
                           -QuiescenceSearch<false>(thread, stack + 1, 0, -probCutBeta, -probCutBeta + 1, !cutNode);
                         if (value >= probCutBeta)
@@ -656,8 +658,12 @@ namespace Storm
             int newDepth = depth - 1;
             int depthExtension = 0;
 
-            // Singular extension
-            if (!IsRoot && depth >= SingularExtensionDepth && stack->SkipMove == MOVE_NONE && move == ttMove && ttHit &&
+            // Each extension must earn its way onto the path. Extending both
+            // checks and routine evasions can otherwise use up the clock at low depth.
+            const bool firstPvMove = IsPvNode && moveIndex == FirstMoveIndex;
+            const bool hasExtensionBudget = stack->ExtensionsLeft > 0;
+            // Singular extension: a separate search verifies the alternatives.
+            if (hasExtensionBudget && !IsRoot && depth >= SingularExtensionDepth && stack->SkipMove == MOVE_NONE && move == ttMove && ttHit &&
                 !IsMateScore(ttValue) && ttEntry->GetBound() == BOUND_LOWER &&
                 ttEntry->GetDepth() >= depth - SingularDepthTolerance)
             {
@@ -669,16 +675,16 @@ namespace Storm
                 if (score < singularBeta)
                     depthExtension = 1;
             }
-            else if (GetMoveType(move) == CASTLE)
+            else if (hasExtensionBudget && givesCheck && (firstPvMove || (ttHit && move == ttMove)) &&
+                     position.SeeGE(move))
                 depthExtension = 1;
-            else if (givesCheck && position.SeeGE(move))
-                depthExtension = 1;
-            else if (!isCaptureOrPromotion)
+            else if (hasExtensionBudget && !inCheck && firstPvMove && depth >= 4 && !isCaptureOrPromotion &&
+                     GetMoveType(move) != CASTLE)
             {
-                // CMH Extension
+                // Only a leading PV candidate with two strong history signals.
                 int piecePosition = position.GetPieceOnSquare(GetFromSquare(move)) * SQUARE_MAX + GetToSquare(move);
-                if (cmhPtr[0] != nullptr && cmhPtr[1] != nullptr && cmhPtr[0][piecePosition] >= MAX_HISTORY_SCORE / 2 &&
-                    cmhPtr[1][piecePosition] >= MAX_HISTORY_SCORE / 2)
+                if (cmhPtr[0] != nullptr && cmhPtr[1] != nullptr && cmhPtr[0][piecePosition] >= 3 * MAX_HISTORY_SCORE / 4 &&
+                    cmhPtr[1][piecePosition] >= 3 * MAX_HISTORY_SCORE / 4)
                 {
                     depthExtension = 1;
                 }
@@ -697,6 +703,7 @@ namespace Storm
                 return VALUE_NONE;
             position.ApplyMove(move, st, &undo, givesCheck);
             (stack + 1)->PreviousArrival = position.GetPieceOnSquare(GetToSquare(move));
+            (stack + 1)->ExtensionsLeft = stack->ExtensionsLeft - depthExtension;
 
             size_t postHash = position.Hash.Hash;
 

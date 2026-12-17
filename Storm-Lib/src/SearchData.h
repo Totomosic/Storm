@@ -27,9 +27,16 @@ namespace Storm
         Move SkipMove = MOVE_NONE;
         // Occupant of the preceding move's destination after it was played.
         ColorPiece PreviousArrival = COLOR_PIECE_NONE;
+        // Decremented on each extended edge of this path (not the entire iteration).
+        int ExtensionsLeft = 0;
     };
 
     constexpr int16_t MAX_HISTORY_SCORE = 1 << 13;
+
+    constexpr int GetSearchExtensionBudget(int rootDepth)
+    {
+        return 2 + rootDepth / 2;
+    }
 
     constexpr int P_LIMIT = 16;
     using CounterMoveTable = Move[SQUARE_MAX][SQUARE_MAX];

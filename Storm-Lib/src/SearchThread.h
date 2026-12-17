@@ -67,9 +67,13 @@ namespace Storm
         {
         public:
             static constexpr int StackOffset = 4;
+            // The root through the terminal horizon occupy MAX_PLY + 1
+            // frames. An expanding node also clears killers two ahead.
+            static constexpr int StackSize = StackOffset + MAX_PLY + 2;
+            static_assert(StackOffset + (MAX_PLY - 1) + 2 < StackSize);
         public:
             bool Initialized = false;
-            SearchStack Stack[MAX_PLY + StackOffset + 1];
+            SearchStack Stack[StackSize];
             Move PvBuffer[MAX_PLY + 1];
             std::unique_ptr<ZobristHash[]> PositionHistory = nullptr;
             std::atomic_size_t Nodes{0};

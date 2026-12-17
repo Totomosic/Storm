@@ -98,6 +98,19 @@ class UciRegressions(unittest.TestCase):
         lines = self.search("go depth 4")
         self.assertTrue(any(line.startswith("info depth 4 ") for line in lines), lines)
 
+    def test_forcing_endgame_uses_bounded_extensions(self):
+        # Independent synthetic material setup with abundant checks and evasions.
+        lines = self.search(
+            "position fen 8/r3r3/5Q2/6K1/8/8/4k3/5n1N w - - 0 1",
+            "go depth 8",
+        )
+        depths = [tuple(map(int, line.split()[2:5:2])) for line in lines
+                  if line.startswith("info depth ") and " seldepth " in line]
+        self.assertEqual(depths[-1][0], 8, lines)
+        self.assertTrue(any(sel_depth > depth for depth, sel_depth in depths), depths)
+        for depth, sel_depth in depths:
+            self.assertLessEqual(sel_depth, depth + 2 + depth // 2, depths)
+
     def test_depth_one_search_includes_quiet_promotion(self):
         lines = self.search("position fen 7k/8/8/8/8/8/p7/7K w - - 0 1", "go depth 1 searchmoves h1h2")
         info = next(line for line in lines if line.startswith("info depth 1 "))
