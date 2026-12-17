@@ -30,6 +30,15 @@ namespace Storm
         return IsMateScore(value) ? (value < 0 ? value + ply : value - ply) : value;
     }
 
+    constexpr EntryBound GetFullSearchBound(bool principalVariation, ValueType value, ValueType alpha, ValueType beta)
+    {
+        if (value >= beta)
+            return BOUND_LOWER;
+        if (principalVariation && value > alpha)
+            return BOUND_EXACT;
+        return BOUND_UPPER;
+    }
+
     struct STORM_API SearchSettings
     {
     public:
@@ -63,6 +72,8 @@ namespace Storm
         using SearchCallback = std::function<void(const SearchResult&)>;
 
     private:
+        friend struct TerminalSearchTestAccess;
+
         struct STORM_API Thread
         {
         public:

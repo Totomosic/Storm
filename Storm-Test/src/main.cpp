@@ -1,4 +1,6 @@
 #define CATCH_CONFIG_MAIN
+#include "SearchConstants.h"
+#include "SearchThread.h"
 #include "catch_amalgamated.hpp"
 #include "Storm.h"
 #include "MoveSelection.h"
@@ -520,6 +522,26 @@ namespace Test
         REQUIRE(Evaluate(start) == Tempo * 3 / 4);
     }
 
+    TEST_CASE("A full search only proves exact scores strictly inside the window", "[Search]")
+    {
+        REQUIRE(GetFullSearchBound(true, 17, 17, 34) == BOUND_UPPER);
+        REQUIRE(GetFullSearchBound(true, 16, 17, 34) == BOUND_UPPER);
+        REQUIRE(GetFullSearchBound(true, 18, 17, 34) == BOUND_EXACT);
+        REQUIRE(GetFullSearchBound(true, 34, 17, 34) == BOUND_LOWER);
+        REQUIRE(GetFullSearchBound(false, 17, 17, 18) == BOUND_UPPER);
+        REQUIRE(GetFullSearchBound(false, 18, 17, 18) == BOUND_LOWER);
+    }
+
+    TEST_CASE("Late move reduction is defined at the legal table boundaries", "[Search]")
+    {
+        Init();
+        REQUIRE(GetLmrReduction<false>(false, 0, 0) == 0);
+        REQUIRE(GetLmrReduction<false>(false, 3, 2) == 2);
+        const int finalReduction = GetLmrReduction<false>(false, MAX_PLY, MAX_MOVES);
+        REQUIRE(finalReduction >= GetLmrReduction<false>(false, MAX_PLY - 1, MAX_MOVES - 1));
+        REQUIRE(GetLmrReduction<false>(false, MAX_PLY + 1, MAX_MOVES + 1) == finalReduction);
+    }
+
     TEST_CASE("A quiet move can receive all ordering bonuses", "[MoveOrdering]")
     {
         Init();
@@ -540,6 +562,39 @@ namespace Test
 
         MoveSelector<ALL_MOVES> selector(position, &stack[2], MOVE_NONE, nf3, stack[2].Killers, tables.get());
         REQUIRE(selector.GetNextMove() == nf3);
+    }
+
+    TEST_CASE("A pinned slider may still recapture along its pin ray", "[StaticExchange]")
+    {
+        Init();
+        struct Case
+        {
+            const char* Fen;
+            const char* Offer;
+            const char* Reply;
+            bool ReplyLegal;
+        };
+        const Case cases[] = {
+            {"4k3/8/8/4r3/2Q5/8/8/K3R3 w - - 0 1", "c4e4", "e5e4", true},
+            {"4k3/8/8/4r3/2Q5/8/8/K3R3 w - - 0 1", "c4d5", "e5d5", false},
+            {"7k/6b1/8/4B3/5Q2/8/8/K7 w - - 0 1", "f4f6", "g7f6", true},
+        };
+        for (const auto& c : cases)
+        {
+            CAPTURE(c.Fen, c.Offer, c.Reply);
+            auto position = CreatePositionFromFEN(c.Fen);
+            StateInfo root{}, child{};
+            UndoInfo undo{};
+            position.Reset(&root);
+            const Move offer = UCI::CreateMoveFromString(position, c.Offer);
+            REQUIRE(position.IsLegal(offer));
+            const bool exchangeIsSafe = position.SeeGE(offer);
+            position.ApplyMove(offer, child, &undo);
+            const Move reply = UCI::CreateMoveFromString(position, c.Reply);
+            REQUIRE(position.IsPseudoLegal(reply));
+            REQUIRE(position.IsLegal(reply) == c.ReplyLegal);
+            CHECK(exchangeIsSafe != c.ReplyLegal);
+        }
     }
 
     TEST_CASE("En passant exchange uses the victim and opens recapture rays", "[EnPassantSearch]")

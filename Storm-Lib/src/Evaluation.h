@@ -90,6 +90,8 @@ namespace Storm
         ValueType Space[COLOR_MAX][GAME_STAGE_MAX];
         ValueType Initiative;
         int Stage;
+        bool IsKpkDraw = false;
+        bool IsWrongBishopDraw = false;
 
     public:
         template<Color C, GameStage S>
@@ -112,6 +114,8 @@ namespace Storm
 
         inline ValueType Result(Color sideToMove) const
         {
+            if (IsKpkDraw || IsWrongBishopDraw)
+                return VALUE_DRAW;
             ValueType mg = GetStageTotal<MIDGAME>();
             ValueType eg = GetStageTotal<ENDGAME>();
             ValueType result = (mg * (GameStageMax - Stage) + eg * Stage) / GameStageMax;

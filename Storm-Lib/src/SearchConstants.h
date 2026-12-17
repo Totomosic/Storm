@@ -1,5 +1,7 @@
 #pragma once
+#include <algorithm>
 #include "Types.h"
+#include "EvalConstants.h"
 #include "MoveGeneration.h"
 
 #ifdef SWIG
@@ -31,12 +33,13 @@ namespace Storm
     constexpr int LmrDepth = 3;
     constexpr int LmrMoveIndex = 2;
 
-    extern int LmrReductions[MAX_PLY][MAX_MOVES];
+    extern int LmrReductions[MAX_PLY + 1][MAX_MOVES + 1];
 
     template<bool IsPvNode>
     inline int GetLmrReduction(bool improving, int depth, int moveIndex)
     {
-        return std::max(LmrReductions[depth][moveIndex] - IsPvNode - improving, 0);
+        return std::max(LmrReductions[std::clamp(depth, 0, MAX_PLY)][std::clamp(moveIndex, 0, MAX_MOVES)] -
+                          IsPvNode - improving, 0);
     }
 
     constexpr int SingularExtensionDepth = 8;

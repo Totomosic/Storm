@@ -661,7 +661,17 @@ namespace Storm
                 break;
 
             if ((Cache.Pinners[OtherColor(stm)] & occupied) != ZERO_BB)
-                stmAttackers &= ~GetBlockersForKing(stm);
+            {
+                // Pinned pieces cannot leave their king's line, but a slider
+                // may still recapture on that same line.
+                BitBoard pinned = stmAttackers & GetBlockersForKing(stm);
+                while (pinned)
+                {
+                    const SquareIndex attacker = PopLeastSignificantBit(pinned);
+                    if (!IsAligned(attacker, to, GetKingSquare(stm)))
+                        stmAttackers &= ~GetSquareBB(attacker);
+                }
+            }
 
             if (!stmAttackers)
                 break;

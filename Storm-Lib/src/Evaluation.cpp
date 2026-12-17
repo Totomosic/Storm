@@ -1,6 +1,7 @@
 #include "Evaluation.h"
 #include "Attacks.h"
 #include "Format.h"
+#include "Kpk.h"
 
 #include "nnue/evaluate_nnue.h"
 #include <fstream>
@@ -108,39 +109,63 @@ namespace Storm
     }
 
     template<Color C>
+    static BitBoard PawnSpan(BitBoard pawns)
+    {
+        if constexpr (C == COLOR_WHITE)
+        {
+            pawns |= pawns << 8;
+            pawns |= pawns << 16;
+            pawns |= pawns << 32;
+            return pawns << 8;
+        }
+        else
+        {
+            pawns |= pawns >> 8;
+            pawns |= pawns >> 16;
+            pawns |= pawns >> 32;
+            return pawns >> 8;
+        }
+    }
+
+    template<Color C>
     void EvaluatePawns(const Position& position, EvaluationResult& result, const EvaluationData& data)
     {
         constexpr Direction Up = C == COLOR_WHITE ? NORTH : SOUTH;
 
-        ValueType mg = 0;
-        ValueType eg = 0;
-
+        constexpr Color Enemy = OtherColor(C);
         const BitBoard ownPawns = position.GetPieces(C, PIECE_PAWN);
+        const BitBoard enemyPawns = position.GetPieces(Enemy, PIECE_PAWN);
+        const BitBoard neighbors = Shift<EAST>(ownPawns) | Shift<WEST>(ownPawns);
+        const BitBoard supporters = neighbors | data.AttackedBy[C][PIECE_PAWN];
+
+        // Reduce adjacent pawn occupancy to one bit per file, then
+        // broadcast across all ranks for the isolated-pawn test.
+        BitBoard adjacentFiles = neighbors | (neighbors >> 32);
+        adjacentFiles |= adjacentFiles >> 16;
+        adjacentFiles |= adjacentFiles >> 8;
+        adjacentFiles = BitBoard((uint64_t(adjacentFiles) & 0xff) * uint64_t(FILE_A_BB));
+
+        // PawnSpan excludes the starting rank, matching the old masks.
+        const BitBoard doubled = ownPawns & PawnSpan<Enemy>(ownPawns);
+        const BitBoard enemyStoppers = enemyPawns | Shift<EAST>(enemyPawns) | Shift<WEST>(enemyPawns);
+        const BitBoard passers = ownPawns & ~doubled & ~PawnSpan<Enemy>(enemyStoppers);
+        const int isolated = Popcount(ownPawns & ~adjacentFiles);
+        const int extra = Popcount(doubled);
+        ValueType mg = -12 * isolated - extra * DoubledPawnPenalty[MIDGAME];
+        ValueType eg = -15 * isolated - extra * DoubledPawnPenalty[ENDGAME];
+
         BitBoard pawns = ownPawns;
-        BitBoard enemyPawns = position.GetPieces(OtherColor(C), PIECE_PAWN);
         while (pawns)
         {
             SquareIndex square = PopLeastSignificantBit(pawns);
             mg += GetPieceSquareValue<C, PIECE_PAWN, MIDGAME>(square);
             eg += GetPieceSquareValue<C, PIECE_PAWN, ENDGAME>(square);
 
-            const File file = FileOf(square);
             const Rank rank = RankOf(square);
             const Rank relativeRank = RelativeRank<C>(rank);
-            const BitBoard squareBB = GetSquareBB(square);
-            const BitBoard adjacentFiles = Shift<EAST>(FILE_MASKS[file]) | Shift<WEST>(FILE_MASKS[file]);
-            const bool supported = IsSupportedPawn<C>(square, ownPawns);
-            if (!(ownPawns & adjacentFiles))
-            {
-                mg -= 12;
-                eg -= 15;
-            }
-
-            const BitBoard push = Shift<Up>(squareBB);
-            // Only the front pawn on a doubled file has a clear route past enemy pawns.
-            const bool passed = IsPassedPawn<C>(square, enemyPawns) &&
-                                !(ownPawns & FILE_MASKS[file] & InFrontOrEqual<C>(rank) & ~squareBB);
-            if (passed)
+            const bool supported = bool(supporters & square);
+            const BitBoard push = Shift<Up>(GetSquareBB(square));
+            if (passers & square)
             {
                 int passedMg = GetPassedPawnValue<C, MIDGAME>(rank);
                 int passedEg = GetPassedPawnValue<C, ENDGAME>(rank);
@@ -189,13 +214,6 @@ namespace Storm
         mg += threatenedByPush * ThreatByProtectedPushedPawn[MIDGAME];
         eg += threatenedByPush * ThreatByProtectedPushedPawn[ENDGAME];
 
-        for (File file = FILE_A; file < FILE_MAX; file++)
-        {
-            const int extra = std::max(0, Popcount(FILE_MASKS[file] & ownPawns) - 1);
-            mg -= extra * DoubledPawnPenalty[MIDGAME];
-            eg -= extra * DoubledPawnPenalty[ENDGAME];
-        }
-
         result.Pawns[C][MIDGAME] = mg;
         result.Pawns[C][ENDGAME] = eg;
     }
@@ -229,25 +247,28 @@ namespace Storm
         {
             outpostSquares = data.AttackedBy[C][PIECE_PAWN];
             outpostSquares &= OutpostZone[C];
-            BitBoard b = outpostSquares;
-            while (b)
-            {
-                SquareIndex square = PopLeastSignificantBit(b);
-                File file = FileOf(square);
-                Rank rank = RankOf(square);
-                if (data.AttackedBy[OtherColor(C)][PIECE_PAWN] & (FILE_MASKS[file] & InFrontOrEqual<C>(rank)))
-                {
-                    outpostSquares &= ~FILE_MASKS[file];
-                    b &= ~FILE_MASKS[file];
-                }
+            // Only exclude ranks that hostile pawns could challenge. Multiple
+            // supported outposts on a file need not have the same pawn span.
+            BitBoard span = data.AttackedBy[OtherColor(C)][PIECE_PAWN];
+            if constexpr (C == COLOR_WHITE) {
+                span |= span >> 8;
+                span |= span >> 16;
+                span |= span >> 32;
+            } else {
+                span |= span << 8;
+                span |= span << 16;
+                span |= span << 32;
             }
+            outpostSquares &= ~span;
         }
 
         BitBoard pieces = position.GetPieces(C, P);
 
         if constexpr (P == PIECE_BISHOP)
         {
-            if (MoreThanOne(pieces))
+            // Two promoted bishops on one colour do not form a bishop pair.
+            constexpr BitBoard shade = BitBoard(0xAA55AA55AA55AA55ULL);
+            if ((pieces & shade) && (pieces & ~shade))
             {
                 mg += BishopPairBonus[MIDGAME];
                 eg += BishopPairBonus[ENDGAME];
@@ -524,10 +545,40 @@ namespace Storm
           ~(position.GetPieces(C, PIECE_PAWN) | data.AttackedBy[OtherColor(C)][PIECE_PAWN] | position.GetKingSquare(C));
     }
 
+    static bool IsWrongBishopCornerFortress(const Position& position, BitBoard pawn)
+    {
+        if (!(pawn & (FILE_A_BB | FILE_H_BB)))
+            return false;
+        const BitBoard bishops = position.GetPieces(PIECE_BISHOP);
+        if (!bishops || MoreThanOne(bishops) ||
+            position.GetPieces() != (position.GetPieces(PIECE_KING) | pawn | bishops))
+            return false;
+
+        const SquareIndex pawnSquare = LeastSignificantBit(pawn);
+        if (RankOf(pawnSquare) < RANK_2 || RankOf(pawnSquare) > RANK_7)
+            return false;
+        const Color attacker = position.GetPieceOnSquare(pawnSquare) == WHITE_PAWN ? COLOR_WHITE : COLOR_BLACK;
+        if (!(bishops & position.GetPieces(attacker)))
+            return false;
+
+        // A defending king cannot be evicted from a rook pawn's promotion
+        // corner by a lone bishop that never attacks that color complex.
+        const SquareIndex corner = CreateSquare(FileOf(pawnSquare), attacker == COLOR_WHITE ? RANK_8 : RANK_1);
+        constexpr BitBoard dark = BitBoard(0xAA55AA55AA55AA55ULL);
+        return position.GetKingSquare(OtherColor(attacker)) == corner &&
+               bool(bishops & dark) != bool(GetSquareBB(corner) & dark);
+    }
+
     EvaluationResult EvaluateDetailed(const Position& position)
     {
         EvaluationResult result;
         result.Stage = GameStageMax;
+        const BitBoard allPawns = position.GetPieces(PIECE_PAWN);
+        if (allPawns && !MoreThanOne(allPawns))
+        {
+            result.IsKpkDraw = IsTheoreticalKpkDraw(position);
+            result.IsWrongBishopDraw = IsWrongBishopCornerFortress(position, allPawns);
+        }
 
         EvaluationData data;
         InitEvaluationData<COLOR_WHITE>(position, data);
@@ -556,7 +607,6 @@ namespace Storm
         EvaluateSpace<COLOR_WHITE>(position, result, data);
         EvaluateSpace<COLOR_BLACK>(position, result, data);
 
-        BitBoard allPawns = position.GetPieces(PIECE_PAWN);
         result.Initiative = InitiativeBonuses[0] * Popcount(allPawns) +
                             InitiativeBonuses[1] * ((allPawns & QueensideMask) && (allPawns & KingsideMask)) +
                             InitiativeBonuses[2] * (Popcount(position.GetPieces() & ~allPawns) == 2) -
@@ -634,6 +684,10 @@ namespace Storm
         format += "          Total | " + FORMAT_TABLE_ROW(totals, SCORE_LENGTH) + "\n";
         format += "\n";
         format += "Game stage: " + std::to_string(result.Stage) + " / " + std::to_string(GameStageMax) + '\n';
+        if (result.IsKpkDraw)
+            format += "KPK table: theoretical draw\n";
+        if (result.IsWrongBishopDraw)
+            format += "Wrong bishop and rook pawn: corner fortress draw\n";
         format += "Total evaluation: " + std::to_string(ScaleClassicalScore(result.Result(COLOR_WHITE))) + " (white side)";
         return format;
 #undef FORMAT_TABLE_ROW

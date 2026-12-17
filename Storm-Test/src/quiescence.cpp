@@ -6,6 +6,38 @@
 #include <utility>
 #include <vector>
 
+namespace Storm
+{
+    struct TerminalSearchTestAccess
+    {
+        static bool Repeats(const Position& position, ZobristHash* history, int ply, int lastNullPly)
+        {
+            Search search;
+            SearchStack frame{};
+            frame.Ply = ply;
+            frame.LastNullPly = lastNullPly;
+            frame.PositionHistory = history + ply;
+            return search.IsDraw(position, &frame);
+        }
+
+        static std::pair<ValueType, size_t> SearchWindow(Position position, int depth, ValueType beta)
+        {
+            Search search;
+            search.GetTranspositionTable().SetSize(1024 * 1024);
+            search.SetLogging(false);
+            search.InitTimeManagement(position);
+            search.CreateAndInitializeThreads(position, 1);
+            Search::Thread& thread = search.m_Threads.front();
+            SearchStack* stack = thread.Stack + Search::Thread::StackOffset;
+            // Mirror the state on entering the node after White's rook move.
+            (stack - 1)->CurrentMove = CreateMove(h5, h8);
+            stack->PreviousArrival = WHITE_ROOK;
+            return {search.AlphaBetaSearch<false>(&thread, stack, depth, beta - 1, beta, true),
+                    thread.Nodes.load()};
+        }
+    };
+}
+
 namespace Test
 {
     using namespace Storm;
@@ -97,5 +129,66 @@ namespace Test
             REQUIRE_FALSE(position.InCheck());
             REQUIRE(HasLegalMoveNotInCheck(position));
         }
+    }
+
+    TEST_CASE("A search-only repetition cannot cross a passed turn", "[SearchTerminal]")
+    {
+        Init();
+        const auto base = CreatePositionFromFEN("7k/8/8/8/8/8/P7/K7 w - - 10 1");
+        Position position = base;
+        StateInfo states[7]{};
+        UndoInfo nullUndo{};
+        position.Reset(&states[0]);
+
+        ZobristHash h[8]{};
+        h[1] = position.GetRepetitionHash();
+        position.ApplyNullMove(states[1], &nullUndo);
+        h[2] = position.GetRepetitionHash();
+
+        const auto play = [&position, &states, &h](int i, const char* uci)
+        {
+            const Move move = UCI::CreateMoveFromString(position, uci);
+            REQUIRE(position.IsLegal(move));
+            UndoInfo unused{};
+            position.ApplyMove(move, states[i - 1], &unused);
+            h[i] = position.GetRepetitionHash();
+        };
+        play(3, "h8g8");
+        play(4, "a1b1");
+        play(5, "g8g7");
+        play(6, "b1a1");
+        play(7, "g7h8");
+        REQUIRE(h[7] == h[1]);
+        CHECK(TerminalSearchTestAccess::Repeats(position, h, 7, -1));
+        CHECK_FALSE(TerminalSearchTestAccess::Repeats(position, h, 7, 2));
+
+        position = base;
+        position.Reset(&states[0]);
+        position.ApplyNullMove(states[1], &nullUndo);
+        play(3, "h8g8");
+        play(4, "a1b1");
+        play(5, "g8h8");
+        play(6, "b1a1");
+        REQUIRE(h[6] == h[2]);
+        CHECK(TerminalSearchTestAccess::Repeats(position, h, 6, 2));
+    }
+
+    TEST_CASE("Speculative cutoffs preserve a non-PV stalemate", "[SearchTerminal]")
+    {
+        Init();
+        const auto position = CreatePositionFromFEN("kn5R/pn6/p1B5/p7/p7/p7/p7/K7 b - - 1 1");
+        REQUIRE_FALSE(position.InCheck());
+        REQUIRE(GetLegalMoves(position).empty());
+        REQUIRE(Evaluate(position) > GetFutilityMargin(1));
+
+        CHECK(TerminalSearchTestAccess::SearchWindow(position, 1, 0).first == VALUE_DRAW);
+
+        const auto nullCut = TerminalSearchTestAccess::SearchWindow(position, 2, 64);
+        CHECK(nullCut.first == VALUE_DRAW);
+        CHECK(nullCut.second == 0);
+
+        const auto escape = CreatePositionFromFEN("kn5R/pn6/2B5/p7/p7/p7/p7/K7 b - - 1 1");
+        REQUIRE_FALSE(GetLegalMoves(escape).empty());
+        CHECK(TerminalSearchTestAccess::SearchWindow(escape, 1, -400).first == Evaluate(escape));
     }
 }

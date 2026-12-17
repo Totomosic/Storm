@@ -67,6 +67,37 @@ class UciRegressions(unittest.TestCase):
         self.engine.send(*commands)
         return self.engine.read_through("bestmove ", timeout=timeout)
 
+    def test_same_colour_bishops_do_not_earn_bishop_pair(self):
+        # These separated squares do not block each other's mobility. The piece
+        # scores from single-bishop controls therefore add exactly unless there
+        # is a genuine opposite-colour bishop pair.
+        def bishop_scores(board):
+            self.engine.send("position fen " + board + " w - - 0 1", "eval", "isready")
+            row = next(x for x in self.engine.read_through("readyok") if "Bishops |" in x)
+            return tuple(map(int, row.split("|")[1].split()))
+        c1 = bishop_scores("7k/8/8/8/8/8/8/K1B5")
+        for file_rank, extra in (("6B1", False), ("5B2", True)):
+            solo = bishop_scores("7k/8/8/8/8/" + file_rank + "/8/K7")
+            pair = bishop_scores("7k/8/8/8/8/" + file_rank + "/8/K1B5")
+            bonus = tuple(val-a-b for val, a, b in zip(pair, c1, solo))
+            if extra:
+                self.assertTrue(all(val > 0 for val in bonus), bonus)
+            else:
+                self.assertEqual(bonus, (0, 0))
+
+    def test_outpost_on_same_file_as_contested_square(self):
+        # Enemy pawn on e5 controls d4, but cannot challenge the knight on d6.
+        # Moving a remote pawn from a3 to c3 also supports d4 and must not
+        # invalidate the outpost on d6. Check both colours.
+        for left, right in (
+            ("7k/8/3N4/2P1p3/8/P7/8/K7 w", "7k/8/3N4/2P1p3/8/2P5/8/K7 w"),
+            ("k7/8/p7/8/2p1P3/3n4/8/7K b", "k7/8/2p5/8/2p1P3/3n4/8/7K b"),
+        ):
+            def knights(fen):
+                self.engine.send(f"position fen {fen} - - 0 1", "eval", "isready")
+                return next(row for row in self.engine.read_through("readyok") if "Knights |" in row)
+            self.assertEqual(knights(left), knights(right))
+
     def test_new_game_resets_learned_search_history(self):
         def snapshot():
             self.engine.send("ucinewgame", "isready")
@@ -256,6 +287,40 @@ class UciRegressions(unittest.TestCase):
                                 "go depth 1 searchmoves e4d3")
             score = int(next(line.split(" score cp ", 1)[1].split()[0] for line in lines if " score cp " in line))
             self.assertEqual(score == 0, draw)
+
+    def test_kpk_opposition_and_rook_pawn_in_classical_eval(self):
+        # The same central-pawn placement is a draw with White to move
+        # and a forced win for White with Black to move.
+        positions = (
+            ("8/8/8/4k3/8/4K3/4P3/8 w - - 0 1", True),
+            ("8/8/8/4k3/8/4K3/4P3/8 b - - 0 1", False),
+            ("k7/P7/K7/8/8/8/8/8 w - - 0 1", True),
+            ("8/7p/5k2/8/8/6K1/8/8 b - - 0 1", True),
+            ("8/3p4/8/3k4/8/3K4/8/8 b - - 0 1", False),
+        )
+        for fen, draw in positions:
+            with self.subTest(fen=fen):
+                self.engine.send(f"position fen {fen}", "eval")
+                lines = self.engine.read_through("Total evaluation: ")
+                self.assertEqual("KPK table: theoretical draw" in lines, draw)
+                self.assertEqual(lines[-1].split()[2] == "0", draw)
+
+    def test_classical_wrong_bishop_corner_fortress(self):
+        cases = (
+            ("k7/P4K2/8/8/8/8/5B2/8 w - - 45 209", True),  # wrong bishop, a-file
+            ("8/5b2/8/8/8/8/p4k2/K7 b - - 45 209", True),  # color reflection
+            ("7k/2K4P/8/8/8/8/2B5/8 w - - 0 1", True),    # file reflection
+            ("k7/P7/1K6/8/8/8/4B3/8 w - - 0 1", False),    # right bishop, table win
+            ("7k/P4K2/8/8/8/8/5B2/8 w - - 0 1", False),    # king outside corner
+            ("k7/P4K2/8/8/8/8/4PB2/8 w - - 0 1", False),   # second pawn
+        )
+        for fen, draw in cases:
+            with self.subTest(fen=fen):
+                self.engine.send(f"position fen {fen}", "eval")
+                lines = self.engine.read_through("Total evaluation: ")
+                self.assertEqual("Wrong bishop and rook pawn: corner fortress draw" in lines, draw)
+                if draw:
+                    self.assertIn("Total evaluation: 0 (white side)", lines)
 
     def test_nodes_respect_shared_limit(self):
         for threads in (1, 2):

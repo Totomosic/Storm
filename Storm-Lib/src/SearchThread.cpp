@@ -6,7 +6,7 @@
 namespace Storm
 {
 
-    int LmrReductions[MAX_PLY][MAX_MOVES];
+    int LmrReductions[MAX_PLY + 1][MAX_MOVES + 1];
 
     template<typename T, size_t Width, size_t Height>
     void ClearTable(T table[Width][Height], T value)
@@ -33,9 +33,9 @@ namespace Storm
 
     void InitSearch()
     {
-        for (int depth = 0; depth < MAX_PLY; depth++)
+        for (int depth = 1; depth <= MAX_PLY; depth++)
         {
-            for (int index = 0; index < MAX_MOVES; index++)
+            for (int index = 1; index <= MAX_MOVES; index++)
             {
                 LmrReductions[depth][index] = int(std::round(1.0 + std::log(depth) + std::log(index) * 0.5));
             }
@@ -120,7 +120,8 @@ namespace Storm
         Position pos = position;
         pos.Reset(&st);
         m_Limits = limits;
-        auto result = BeginSearch(pos, limits.Depth > 0 && !limits.Infinite ? limits.Depth : MAX_PLY, callback);
+        const int maximumDepth = limits.Depth > 0 && !limits.Infinite ? std::min(limits.Depth, MAX_PLY) : MAX_PLY;
+        auto result = BeginSearch(pos, maximumDepth, callback);
         m_Cancelled = nullptr;
         if (m_EnableLogging && !limits.Infinite && limits.Nodes > 0)
         {
@@ -437,14 +438,13 @@ namespace Storm
         int16_t* cmhPtr[MaxCmhPly];
 
         (stack + 1)->Ply = stack->Ply + 1;
+        (stack + 1)->LastNullPly = stack->LastNullPly;
         pv[0] = MOVE_NONE;
         (stack + 1)->PV = pv;
         (stack + 1)->StaticEvaluation = VALUE_NONE;
         (stack + 1)->PositionHistory = stack->PositionHistory + 1;
         (stack + 1)->SkipMove = MOVE_NONE;
         (stack + 2)->Killers[0] = (stack + 2)->Killers[1] = MOVE_NONE;
-
-        ValueType originalAlpha = alpha;
 
         if (stack->Ply >= thread->SelDepth)
             thread->SelDepth = stack->Ply + 1;
@@ -458,6 +458,7 @@ namespace Storm
                 return alpha;
         }
 
+        const ValueType originalAlpha = alpha;
         SetCounterMoveHistoryPointer(cmhPtr, stack, &thread->Tables.CounterMoveHistory, stack->Ply);
 
         Move previousMove = (stack - 1)->CurrentMove;
@@ -525,7 +526,8 @@ namespace Storm
             if (position.GetNonPawnMaterial() > 0 && depth <= FutilityDepth &&
                 stack->StaticEvaluation - GetFutilityMargin(depth) >= beta)
             {
-                return stack->StaticEvaluation;
+                // A static cutoff must not turn a terminal draw into a score.
+                return HasLegalMoveNotInCheck(position) ? stack->StaticEvaluation : VALUE_DRAW;
             }
 
             // Null move pruning
@@ -533,12 +535,16 @@ namespace Storm
                 stack->StaticEvaluation >= beta && position.GetNonPawnMaterial() >= 2 * RookValueEg &&
                 !IsMateScore(stack->StaticEvaluation))
             {
+                // Passing the turn assumes the side to move has a legal move.
+                if (!HasLegalMoveNotInCheck(position))
+                    return VALUE_DRAW;
                 if (!TryVisitNode(thread))
                     return VALUE_NONE;
                 UndoInfo undo;
                 position.ApplyNullMove(st, &undo);
 
                 (stack + 1)->PreviousArrival = COLOR_PIECE_NONE;
+                (stack + 1)->LastNullPly = stack->Ply + 1;
                 (stack + 1)->ExtensionsLeft = stack->ExtensionsLeft;
                 stack->CurrentMove = MOVE_NONE;
                 stack->MoveCount = FirstMoveIndex;
@@ -550,6 +556,7 @@ namespace Storm
                   -beta + 1,
                   true);
                 position.UndoNullMove(undo);
+                (stack + 1)->LastNullPly = stack->LastNullPly;
                 if (value >= beta)
                     return IsMateScore(value) ? beta : value;
             }
@@ -823,7 +830,7 @@ namespace Storm
             ttEntry->Update(ttHash,
               bestMove,
               depth,
-              bestValue >= beta ? BOUND_LOWER : ((IsPvNode && bestValue >= alpha) ? BOUND_EXACT : BOUND_UPPER),
+              GetFullSearchBound(IsPvNode, bestValue, originalAlpha, beta),
               GetValueForTT(bestValue, stack->Ply),
               stack->StaticEvaluation);
         return bestValue;
@@ -900,6 +907,7 @@ namespace Storm
         }
 
         (stack + 1)->Ply = stack->Ply + 1;
+        (stack + 1)->LastNullPly = stack->LastNullPly;
         (stack + 1)->PV = pv;
         (stack + 1)->PositionHistory = stack->PositionHistory + 1;
         (stack + 1)->StaticEvaluation = VALUE_NONE;
@@ -998,6 +1006,10 @@ namespace Storm
             return true;
 
         size_t priorPositions = stack->Ply + m_PositionHistory.size();
+        // A null move changes the side to play but is not a legal game move.
+        // Its descendants cannot claim a repetition across the artificial pass.
+        if (stack->LastNullPly >= 0)
+            priorPositions = std::min(priorPositions, size_t(stack->Ply - stack->LastNullPly));
         // A repeat strictly inside the search tree is a cycle heuristic. A
         // single earlier occurrence in the played game is not a claim.
         int priorMatches = 0;
@@ -1174,6 +1186,7 @@ namespace Storm
             stackPtr->MoveCount = 0;
             stackPtr->SkipMove = MOVE_NONE;
             stackPtr->PreviousArrival = COLOR_PIECE_NONE;
+            stackPtr->LastNullPly = -1;
             stackPtr++;
         }
         stackPtr->Killers[0] = stackPtr->Killers[1] = MOVE_NONE;

@@ -29,6 +29,7 @@ namespace Storm
         ColorPiece PreviousArrival = COLOR_PIECE_NONE;
         // Decremented on each extended edge of this path (not the entire iteration).
         int ExtensionsLeft = 0;
+        int LastNullPly = -1;
     };
 
     constexpr int16_t MAX_HISTORY_SCORE = 1 << 13;
