@@ -181,7 +181,16 @@ namespace Storm
         if (count <= 2)
             return true;
         // 2 Kings + Knight/Bishop
-        return count <= 3 && (pieces & position.GetPieces(PIECE_KNIGHT, PIECE_BISHOP));
+        if (count <= 3)
+            return bool(position.GetPieces(PIECE_KNIGHT, PIECE_BISHOP));
+
+        // Even with promoted bishops, neither side can deliver mate using
+        // only kings and bishops confined to one colour complex.
+        const auto bishops = position.GetPieces(PIECE_BISHOP);
+        if (!bishops || pieces != (bishops | position.GetPieces(PIECE_KING)))
+            return false;
+        constexpr BitBoard darkSquares = BitBoard(0xAA55AA55AA55AA55ULL);
+        return !(bishops & darkSquares) || !(bishops & ~darkSquares);
     }
 
 }

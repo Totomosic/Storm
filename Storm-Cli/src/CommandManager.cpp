@@ -412,7 +412,7 @@ namespace Storm
                     {
                         if (m_CurrentPosition.IsLegal(move))
                         {
-                            m_Search.PushPosition(m_CurrentPosition.Hash);
+                            m_Search.PushPosition(m_CurrentPosition.GetRepetitionHash());
                             m_CurrentPosition.Reset(&m_StateInfo);
                             m_CurrentPosition.ApplyMove(move, m_MoveStateInfo, &m_Undo);
                             m_UndoMove = move;

@@ -67,6 +67,17 @@ class UciRegressions(unittest.TestCase):
         self.engine.send(*commands)
         return self.engine.read_through("bestmove ", timeout=timeout)
 
+    def test_new_game_resets_learned_search_history(self):
+        def snapshot():
+            self.engine.send("ucinewgame", "isready")
+            self.engine.read_through("readyok")
+            lines = self.search("position startpos", "go depth 8")
+            last = next(line.split() for line in reversed(lines) if line.startswith("info depth 8 "))
+            return (last[last.index("score")+1:last.index("score")+3], last[last.index("nodes")+1],
+                    last[last.index("pv")+1:])
+
+        self.assertEqual(snapshot(), snapshot())
+
     def test_terminal_with_clocks(self):
         for board in ("7k/6Q1/5K2/8/8/8/8/8", "7k/5Q2/5K2/8/8/8/8/8"):
             with self.subTest(board=board):
@@ -195,6 +206,43 @@ class UciRegressions(unittest.TestCase):
             self.engine.send("ucinewgame")
             lines = self.search(*setup, new, "go depth 3")
             self.assertEqual(lines[-1], "bestmove g6g7")
+
+    def test_claimable_threefold_requires_two_pre_root_occurrences(self):
+        # Black is down a queen. Completing one knight cycle is not a
+        # claim; completing two returns to the same position a third time.
+        fen = "rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        cycle = "g1f3 g8f6 f3g1 f6g8"
+        for before, draw in (("", False), (cycle + " ", True)):
+            self.engine.send("ucinewgame")
+            lines = self.search(f"position fen {fen} moves {before}g1f3 g8f6 f3g1",
+                                "go depth 1 searchmoves f6g8")
+            score = int(next(line.split(" score cp ", 1)[1].split()[0] for line in lines if " score cp " in line))
+            self.assertEqual(lines[-1], "bestmove f6g8")
+            if draw:
+                self.assertEqual(score, 0)
+            else:
+                self.assertLess(score, -300)
+
+    def test_threefold_counts_unusable_en_passant_targets(self):
+        moves = "g8f6 g1f3 f6g8 f3g1 g8f6 g1f3 f6g8"
+        for fen, draw in (
+            ("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNB1KBNR b KQkq e3 0 1", True),
+            ("3k2n1/8/8/8/3pP3/8/8/Q2R2NK b - e3 0 1", True),  # d4 pawn pinned
+            ("1k4n1/8/8/8/3pP3/8/8/Q2R2NK b - e3 0 1", False),  # d4xe3 legal
+        ):
+            with self.subTest(fen=fen):
+                self.engine.send("ucinewgame")
+                lines = self.search(f"position fen {fen} moves {moves}", "go depth 1 searchmoves f3g1")
+                score = int(next(line.split(" score cp ", 1)[1].split()[0] for line in lines if " score cp " in line))
+                self.assertEqual(score == 0, draw)
+
+    def test_same_colour_promoted_bishops_cannot_mate(self):
+        for bishops, draw in (("2B5", True), ("3B4", False)):
+            self.engine.send("ucinewgame")
+            lines = self.search(f"position fen 6k1/8/8/8/4B3/8/{bishops}/K7 w - - 0 1",
+                                "go depth 1 searchmoves e4d3")
+            score = int(next(line.split(" score cp ", 1)[1].split()[0] for line in lines if " score cp " in line))
+            self.assertEqual(score == 0, draw)
 
     def test_nodes_respect_shared_limit(self):
         for threads in (1, 2):

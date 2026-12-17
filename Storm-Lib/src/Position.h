@@ -122,8 +122,15 @@ namespace Storm
             return m_StateInfo;
         }
 
-        // Repetition uses Hash alone. TT scores also depend on the rule-50
-        // clock (including the scaling of static evaluations).
+        // The FEN's en passant target affects repetition identity only if
+        // there is a legal capture. Keep the common case inline.
+        ZobristHash GetRepetitionHashWithEp() const;
+        inline ZobristHash GetRepetitionHash() const
+        {
+            return EnpassantSquare == SQUARE_INVALID ? Hash : GetRepetitionHashWithEp();
+        }
+
+        // TT scores also depend on the rule-50 clock.
         inline ZobristHash GetTranspositionHash() const
         {
             ZobristHash key = Hash;

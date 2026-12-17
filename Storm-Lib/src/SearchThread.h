@@ -127,6 +127,7 @@ namespace Storm
         }
 
         // Record positions before each played move; the search adds its own root position.
+        // Supply position.GetRepetitionHash() before applying a played move.
         void PushPosition(const ZobristHash& hash);
         void PopPosition();
         void ClearPositionHistory();
@@ -141,10 +142,7 @@ namespace Storm
 #endif
         size_t Perft(const Position& position, int depth);
 
-        inline void Reset()
-        {
-            m_TranspositionTable.Clear();
-        }
+        void Reset();
 
         void Stop();
 

@@ -491,6 +491,29 @@ namespace Storm
         return false;
     }
 
+    ZobristHash Position::GetRepetitionHashWithEp() const
+    {
+        const Color enemy = OtherColor(ColorToMove);
+        const SquareIndex target = EnpassantSquare;
+        ZobristHash noEp = Hash;
+        noEp.RemoveEnPassant(FileOf(target));
+        if (RankOf(target) != (ColorToMove == COLOR_WHITE ? RANK_6 : RANK_3) || (GetPieces() & target))
+            return noEp;
+        const SquareIndex captured = GetEnpassantSquare(target, ColorToMove);
+        BitBoard pawns = GetAttacks<PIECE_PAWN>(target, enemy) & GetPieces(ColorToMove, PIECE_PAWN);
+        if (GetPieces(enemy, PIECE_PAWN) & captured)
+        {
+            while (pawns)
+            {
+                const SquareIndex from = PopLeastSignificantBit(pawns);
+                const BitBoard occupied = (GetPieces() ^ from ^ captured) | target;
+                if (!(GetAttackersTo(GetKingSquare(ColorToMove), enemy, occupied) & ~GetSquareBB(captured)))
+                    return Hash;
+            }
+        }
+        return noEp;
+    }
+
     bool Position::IsLegal(Move move) const
     {
         SquareIndex kingSquare = GetKingSquare(ColorToMove);

@@ -528,8 +528,8 @@ namespace Test
         SearchStack stack[3]{};
         stack[0].CurrentMove = CreateMove(e2, e4);
         stack[1].CurrentMove = CreateMove(e7, e5);
-        stack[1].Position = CreatePositionFromFEN("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1");
-        stack[2].Position = position;
+        stack[1].PreviousArrival = position.GetPieceOnSquare(e4);
+        stack[2].PreviousArrival = position.GetPieceOnSquare(e5);
         stack[2].Ply = 2;
         const Move nf3 = CreateMove(g1, f3);
         stack[2].Killers[0] = nf3;

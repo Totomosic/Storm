@@ -25,7 +25,8 @@ namespace Storm
         ZobristHash* PositionHistory;
         int MoveCount;
         Move SkipMove = MOVE_NONE;
-        Storm::Position Position;
+        // Occupant of the preceding move's destination after it was played.
+        ColorPiece PreviousArrival = COLOR_PIECE_NONE;
     };
 
     constexpr int16_t MAX_HISTORY_SCORE = 1 << 13;
@@ -54,7 +55,7 @@ namespace Storm
             if (ply > i && (ss - 1)->CurrentMove != MOVE_NONE)
             {
                 SquareIndex to = GetToSquare((ss - 1)->CurrentMove);
-                cmhPtr[i] = (*cmhTable)[ss->Position.GetPieceOnSquare(to)][to];
+                cmhPtr[i] = (*cmhTable)[ss->PreviousArrival][to];
             }
             else
                 cmhPtr[i] = nullptr;

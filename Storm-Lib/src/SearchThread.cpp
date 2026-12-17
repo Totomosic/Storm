@@ -71,6 +71,19 @@ namespace Storm
             m_PositionHistory.pop_back();
     }
 
+    void Search::Reset()
+    {
+        m_TranspositionTable.Clear();
+        // ucinewgame must not carry learned move ordering from a different game.
+        // Clear existing tables now, rather than spending the next move's clock.
+        for (auto& thread : m_Threads)
+        {
+            ClearTable<Move, SQUARE_MAX, SQUARE_MAX>(thread.Tables.CounterMoves, MOVE_NONE);
+            ClearTable<int16_t, COLOR_MAX, SQUARE_MAX, SQUARE_MAX>(thread.Tables.History, 0);
+            ClearTable<int16_t, P_LIMIT, SQUARE_MAX, P_LIMIT * SQUARE_MAX>(thread.Tables.CounterMoveHistory, 0);
+        }
+    }
+
     void Search::ClearPositionHistory()
     {
         m_PositionHistory.clear();
@@ -420,7 +433,7 @@ namespace Storm
         (stack + 1)->SkipMove = MOVE_NONE;
         (stack + 2)->Killers[0] = (stack + 2)->Killers[1] = MOVE_NONE;
 
-        stack->PositionHistory[0] = position.Hash;
+        stack->PositionHistory[0] = position.GetRepetitionHash();
 
         ValueType originalAlpha = alpha;
 
@@ -525,7 +538,7 @@ namespace Storm
                 UndoInfo undo;
                 position.ApplyNullMove(st, &undo);
 
-                (stack + 1)->Position = position;
+                (stack + 1)->PreviousArrival = COLOR_PIECE_NONE;
                 stack->CurrentMove = MOVE_NONE;
                 stack->MoveCount = FirstMoveIndex;
 
@@ -556,7 +569,7 @@ namespace Storm
                             return VALUE_NONE;
                         stack->CurrentMove = move;
                         position.ApplyMove(move, st, &undo);
-                        (stack + 1)->Position = position;
+                        (stack + 1)->PreviousArrival = position.GetPieceOnSquare(GetToSquare(move));
                         ValueType value =
                           -QuiescenceSearch<false>(thread, stack + 1, 0, -probCutBeta, -probCutBeta + 1, !cutNode);
                         if (value >= probCutBeta)
@@ -616,6 +629,15 @@ namespace Storm
                     continue;
             }
 
+            // At shallow non-PV nodes, spend the remaining budget on promising
+            // moves instead of the long tail of quiets. Keep tactical moves,
+            // evasions and pawn-only zugzwangs out of this pruning rule.
+            if (!IsPvNode && !inCheck && depth <= 5 && !isCaptureOrPromotion && !givesCheck &&
+                !IsMateScore(bestValue) && position.GetNonPawnMaterial(position.ColorToMove) > 0 &&
+                moveIndex >= (3 + depth * depth) / (improving ? 1 : 2) &&
+                move != stack->Killers[0] && move != stack->Killers[1])
+                continue;
+
             // CMH Pruning
             if (!IsRoot && moveIndex > FirstMoveIndex && depth <= CmhPruneDepth)
             {
@@ -664,12 +686,17 @@ namespace Storm
 
             newDepth += depthExtension;
 
+            const bool tryLmr = depth >= LmrDepth && moveIndex >= LmrMoveIndex + 2 * IsRoot &&
+                (!isCaptureOrPromotion || cutNode) && !depthExtension;
+            // The history lookup needs the moving piece before ApplyMove.
+            const ValueType lmrHistory = tryLmr ? GetHistoryScore(stack, position, cmhPtr, move, &thread->Tables) : 0;
+
             size_t preHash = position.Hash.Hash;
 
             if (!TryVisitNode(thread))
                 return VALUE_NONE;
             position.ApplyMove(move, st, &undo, givesCheck);
-            (stack + 1)->Position = position;
+            (stack + 1)->PreviousArrival = position.GetPieceOnSquare(GetToSquare(move));
 
             size_t postHash = position.Hash.Hash;
 
@@ -678,8 +705,7 @@ namespace Storm
             ValueType value;
             bool fullDepthSearch = false;
 
-            if (depth >= LmrDepth && moveIndex >= LmrMoveIndex + 2 * IsRoot && (!isCaptureOrPromotion || cutNode) &&
-                !depthExtension)
+            if (tryLmr)
             {
                 int reduction = GetLmrReduction<IsPvNode>(improving, depth, moveIndex);
                 if ((stack - 1)->MoveCount > 13)
@@ -689,7 +715,7 @@ namespace Storm
                     reduction += 2;
 
                 reduction -=
-                  2 * GetHistoryScore(stack, stack->Position, cmhPtr, move, &thread->Tables) / MAX_HISTORY_SCORE;
+                  2 * lmrHistory / MAX_HISTORY_SCORE;
 
                 int lmrDepth = std::clamp(newDepth - reduction, 1, newDepth);
                 value = -AlphaBetaSearch<false>(thread, stack + 1, lmrDepth, -(alpha + 1), -alpha, true);
@@ -820,7 +846,7 @@ namespace Storm
 
         depth = inCheck ? -1 : 0;
 
-        stack->PositionHistory[0] = position.Hash;
+        stack->PositionHistory[0] = position.GetRepetitionHash();
 
         if (IsDraw(position, stack))
             return VALUE_DRAW;
@@ -965,10 +991,12 @@ namespace Storm
             return true;
 
         size_t priorPositions = stack->Ply + m_PositionHistory.size();
-        // As a search heuristic, treat the first repetition along this line as a draw.
+        // A repeat strictly inside the search tree is a cycle heuristic. A
+        // single earlier occurrence in the played game is not a claim.
+        int priorMatches = 0;
         for (int ply = 2; ply <= position.HalfTurnsSinceCaptureOrPush && size_t(ply) <= priorPositions; ply += 2)
         {
-            if (stack->PositionHistory[-ply] == position.Hash)
+            if (stack->PositionHistory[-ply] == stack->PositionHistory[0] && (ply < stack->Ply || ++priorMatches == 2))
                 return true;
         }
         return false;
@@ -1133,10 +1161,12 @@ namespace Storm
             stackPtr->Killers[0] = stackPtr->Killers[1] = MOVE_NONE;
             stackPtr->CurrentMove = MOVE_NONE;
             stackPtr->StaticEvaluation = VALUE_NONE;
-            stackPtr->PositionHistory = historyPtr - count + i;
+            // historyPtr is one past the last *played* position: the root
+            // lives there, not in the slot belonging to the previous mover.
+            stackPtr->PositionHistory = historyPtr + stackPtr->Ply;
             stackPtr->MoveCount = 0;
             stackPtr->SkipMove = MOVE_NONE;
-            stackPtr->Position = position;
+            stackPtr->PreviousArrival = COLOR_PIECE_NONE;
             stackPtr++;
         }
         stackPtr->Killers[0] = stackPtr->Killers[1] = MOVE_NONE;

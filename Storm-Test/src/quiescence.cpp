@@ -45,7 +45,6 @@ namespace Test
             REQUIRE(Selected(probcut, position).empty());
 
             SearchStack stack{};
-            stack.Position = position;
             auto tables = std::make_unique<SearchTables>();
             MoveSelector<ALL_MOVES> all(position, &stack, MOVE_NONE, MOVE_NONE, stack.Killers, tables.get());
             auto allMoves = Selected(all, position);
