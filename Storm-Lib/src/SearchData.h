@@ -95,7 +95,7 @@ namespace Storm
             if (cmhPtr[i] != nullptr)
             {
                 item = &cmhPtr[i][piecePosition];
-                *item += score = (*item) * std::abs(score) / MAX_HISTORY_SCORE;
+                *item += score - (*item) * std::abs(score) / MAX_HISTORY_SCORE;
             }
         }
     }

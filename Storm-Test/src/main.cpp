@@ -1,11 +1,42 @@
 #define CATCH_CONFIG_MAIN
 #include "catch_amalgamated.hpp"
 #include "Storm.h"
+#include <memory>
 
 namespace Test
 {
 
     using namespace Storm;
+
+    TEST_CASE("Continuation history learns without changing the bonus", "[SearchHistory]")
+    {
+        Init();
+        const Position position = CreateStartingPosition();
+        const Move move = CreateMove(e2, e4);
+        const int index = position.GetPieceOnSquare(e2) * SQUARE_MAX + e4;
+        auto tables = std::make_unique<SearchTables>();
+        int16_t* first = tables->CounterMoveHistory[1][a1];
+        int16_t* second = tables->CounterMoveHistory[2][a1];
+        int16_t* history[MaxCmhPly] = {first, second};
+
+        AddToHistory(position, nullptr, history, tables.get(), move, 1024);
+        REQUIRE(first[index] == 1024);
+        REQUIRE(second[index] == 1024);
+        REQUIRE(tables->History[COLOR_WHITE][e2][e4] == 1024);
+
+        first[index] = 4096;
+        second[index] = -4096;
+        AddToHistory(position, nullptr, history, tables.get(), move, -1024);
+        REQUIRE(first[index] == 2560);
+        REQUIRE(second[index] == -4608);
+        REQUIRE(tables->History[COLOR_WHITE][e2][e4] == -128);
+
+        history[0] = nullptr;
+        AddToHistory(position, nullptr, history, tables.get(), move, 2048);
+        REQUIRE(first[index] == 2560);
+        REQUIRE(second[index] == -1408);
+        REQUIRE(second[index + 1] == 0);
+    }
 
     TEST_CASE("ZobristHash", "[Hash]")
     {
