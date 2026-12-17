@@ -310,6 +310,61 @@ namespace Storm
         result.SetPieceEval<C, P>(mg, eg);
     }
 
+    // A pawn that takes away a king escape matters more when a rook or bishop
+    // is already working against the king. Pawn shelter and cheap attack counts
+    // cannot see this interaction reliably, especially without queens.
+    template<Color C>
+    int KingConfinement(const Position& position, const EvaluationData& data, SquareIndex kingSquare)
+    {
+        constexpr Color Enemy = OtherColor(C);
+        constexpr BitBoard advancedRanks = InFrontOrEqual<Enemy>(RelativeRank<Enemy>(RANK_5));
+        const BitBoard advancedPawns = position.GetPieces(Enemy, PIECE_PAWN) & advancedRanks;
+        const BitBoard ring = data.AttackedBy[C][PIECE_KING];
+        const BitBoard escapes = ring & ~position.GetPieces(C);
+        const BitBoard pawnEscapes = GetPawnAttacks<Enemy>(advancedPawns) & escapes;
+        if (!pawnEscapes)
+            return 0;
+
+        // Count pressure on distinct local squares, not the number of rays.
+        // Use the existing occupancy- and pin-aware maps; a slider behind a
+        // blocker cannot contribute pressure past the blocker.
+        const BitBoard pressure = (data.AttackedBy[Enemy][PIECE_ROOK] | data.AttackedBy[Enemy][PIECE_BISHOP]) &
+                                  (ring | kingSquare) & ~position.GetPieces(Enemy);
+        if (!pressure)
+            return 0;
+
+        // Test actual king destinations with the current king removed from
+        // occupancy, including vacated-ray x-rays. Attackers pinned to their
+        // own king still forbid a king move. Never count a square that the
+        // pawn and a second kind of attacker both deny.
+        const BitBoard occupiedWithoutKing = position.GetPieces() & ~kingSquare;
+        int lost = 0;
+        BitBoard targets = pawnEscapes;
+        while (targets)
+        {
+            const SquareIndex target = PopLeastSignificantBit(targets);
+            const BitBoard attackers = position.GetAttackersTo(target, Enemy, occupiedWithoutKing);
+            if (!(attackers & ~advancedPawns))
+                ++lost;
+        }
+        if (!lost)
+            return 0;
+
+        int safe = 0;
+        targets = escapes & ~pawnEscapes;
+        while (targets)
+        {
+            const SquareIndex target = PopLeastSignificantBit(targets);
+            if (!position.GetAttackersTo(target, Enemy, occupiedWithoutKing) && ++safe >= 4)
+                return 0;
+        }
+
+        // A mobile king is not confined. Cap both factors and keep the bonus
+        // well below a pawn. King flight is at least as relevant after trades.
+        const int pressureSquares = std::min(3, Popcount(pressure));
+        return std::min(2, lost) * (8 + 8 * pressureSquares) * (4 - safe) / 4;
+    }
+
     template<Color C>
     void EvaluateKingSafety(const Position& position, EvaluationResult& result, EvaluationData& data)
     {
@@ -335,8 +390,9 @@ namespace Storm
                            MaxAttackerCount;
         if (!position.GetPieces(OtherColor(C), PIECE_QUEEN))
             danger = std::max(danger - 100, 0);
-        mg -= danger;
-        eg -= danger / 8;
+        const int confinement = KingConfinement<C>(position, data, kingSquare);
+        mg -= danger + confinement * 3 / 4;
+        eg -= danger / 8 + confinement;
 
         const BitBoard pawnMask = InFrontOrEqual<C>(kingRank);
 
