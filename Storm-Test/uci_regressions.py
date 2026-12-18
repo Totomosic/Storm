@@ -67,6 +67,24 @@ class UciRegressions(unittest.TestCase):
         self.engine.send(*commands)
         return self.engine.read_through("bestmove ", timeout=timeout)
 
+    def test_multipv_above_twenty_matches_advertised_range_and_legal_moves(self):
+        fen = "2rqkb1r/pp2pppp/2bp1n2/6B1/4P3/2N5/PPPQ1PPP/R3KB1R w KQk - 0 9"
+        # Eight legal promoted queens produce 135 available moves, so the
+        # advertised upper bound can be tested rather than just read back.
+        many = "6Q1/8/2Q5/8/Q2QK2k/1Q3Q2/6Q1/1Q6 w - - 0 1"
+        self.engine.send("uci")
+        self.assertIn("option name MultiPV type spin default 1 min 1 max 100", self.engine.read_through("uciok"))
+        for setting, position, depth, expected in ((25, "fen " + fen, 2, 25), (100, "fen " + fen, 2, 43),
+                                                    (100, "startpos", 2, 20), (100, "fen " + many, 1, 100),
+                                                    (999, "fen " + many, 1, 100)):
+            with self.subTest(setting=setting, position=position):
+                lines = self.search("ucinewgame", f"setoption name MultiPV value {setting}",
+                                    "position " + position, f"go depth {depth}")
+                lines = [line.split() for line in lines if line.startswith(f"info depth {depth} ")]
+                ranks = [int(line[line.index("multipv") + 1]) for line in lines]
+                self.assertEqual(ranks, list(range(1, expected + 1)))
+                self.assertEqual(len({line[line.index("pv") + 1] for line in lines}), expected)
+
     def test_promotion_phase_interpolates_without_extrapolating(self):
         line = "position startpos moves a2a4 h7h5 a4a5 h5h4 a5a6 h4h3 a6b7 h3g2"
         # Both pawns can capture an unmoved rook and promote. A minor instead

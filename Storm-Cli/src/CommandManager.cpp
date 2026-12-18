@@ -235,7 +235,7 @@ namespace Storm
     {
         std::cout << "id name Storm" << std::endl;
         std::cout << "id author Jordan Morrison" << std::endl;
-        std::cout << "option name MultiPV type spin default 1 min 1 max 100" << std::endl;
+        std::cout << "option name MultiPV type spin default 1 min 1 max " << SearchSettings::MaxMultiPv << std::endl;
         std::cout << "option name Skill Level type spin default 20 min 1 max 20" << std::endl;
         std::cout << "option name Threads type spin default 1 min 1 max 256" << std::endl;
         std::cout << "option name Hash type spin default 32 min 1 max 262144" << std::endl;
@@ -267,7 +267,7 @@ namespace Storm
         std::transform(name.begin(), name.end(), name.begin(), [](char c) { return std::tolower(c); });
         if (name == "multipv" && value != nullptr)
         {
-            m_Settings.MultiPv = std::max(1, std::stoi(*value));
+            m_Settings.MultiPv = std::clamp(std::stoi(*value), 1, SearchSettings::MaxMultiPv);
         }
         else if (name == "skill level" && value != nullptr)
         {

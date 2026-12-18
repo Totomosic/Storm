@@ -296,8 +296,8 @@ namespace Storm
     {
         SearchStack* stack = thread->Stack + Thread::StackOffset;
 
-        int multipv = std::min(
-          std::max(m_Settings.MultiPv, GetMultiPv(m_Settings.SkillLevel)), std::min(20, (int)thread->RootMoves.size()));
+        const int maxLines = std::min(SearchSettings::MaxMultiPv, (int)thread->RootMoves.size());
+        const int multipv = std::min(std::max(m_Settings.MultiPv, GetMultiPv(m_Settings.SkillLevel)), maxLines);
 
         // MultiPV positions are not ranked until every requested line at this
         // depth has been searched. Keep the last completed ranking on stop.

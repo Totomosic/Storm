@@ -42,6 +42,7 @@ namespace Storm
     struct STORM_API SearchSettings
     {
     public:
+        static constexpr int MaxMultiPv = 100;
         int MultiPv = 1;
         int SkillLevel = 20;
         int Threads = 1;
