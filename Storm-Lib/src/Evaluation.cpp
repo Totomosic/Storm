@@ -94,6 +94,8 @@ namespace Storm
     {
         BitBoard Passed{};
         ValueType Mg{}, Eg{};
+        uint8_t ShelterKingPlusOne{}; // 0 means this pawn entry has no cached king square yet.
+        ValueType ShelterMg{};
     };
 
     struct PawnStructureEntry
@@ -146,7 +148,7 @@ namespace Storm
         return {passers, mg, eg};
     }
 
-    static const PawnStructureEntry& ProbePawnStructure(const Position& position)
+    static PawnStructureEntry& ProbePawnStructure(const Position& position)
     {
         // The index may collide; compare both complete pawn boards for an exact hit.
         // The zero-initialized entry is already correct for the pawnless case.
@@ -437,36 +439,17 @@ namespace Storm
         return std::min(2, lost) * (8 + 8 * pressureSquares) * (4 - safe) / 4;
     }
 
+    // The shelter and storm depend only on both pawn boards and this king's
+    // square. Attack units, flight squares and confinement remain live below.
     template<Color C>
-    void EvaluateKingSafety(const Position& position, EvaluationResult& result, EvaluationData& data)
+    static ValueType PawnShelter(const Position& position, SquareIndex kingSquare, PawnStructureScore& structure)
     {
-        int mg = 0;
-        int eg = 0;
-
-        SquareIndex kingSquare = position.GetKingSquare(C);
-        File kingFile = FileOf(kingSquare);
-        Rank kingRank = RankOf(kingSquare);
-
-        BitBoard safeChecks = data.CheckSquares[OtherColor(C)] & ~position.GetPieces(OtherColor(C));
-        safeChecks &=
-          ~data.AttackedBy[C][PIECE_ALL] | (data.AttackedByTwice[OtherColor(C)] & ~data.AttackedByTwice[C] &
-                                             (data.AttackedBy[C][PIECE_KING] | data.AttackedBy[C][PIECE_QUEEN]));
-        if (safeChecks)
-        {
-            data.AttackerCount[OtherColor(C)]++;
-            data.AttackUnits[OtherColor(C)] += Popcount(safeChecks) * SafeCheckWeight;
-        }
-
-        // Promoted attackers can push squared danger (and the total) beyond a short.
-        int danger = data.AttackUnits[OtherColor(C)] * data.AttackUnits[OtherColor(C)] *
-                     AttackerCountScaling[std::min(data.AttackerCount[OtherColor(C)], MaxAttackerCount - 1)] /
-                     MaxAttackerCount;
-        if (!position.GetPieces(OtherColor(C), PIECE_QUEEN))
-            danger = std::max(danger - 100, 0);
-        const int confinement = KingConfinement<C>(position, data, kingSquare);
-        mg -= danger + confinement * 3 / 4;
-        eg -= danger / 8 + confinement;
-
+        const uint8_t key = uint8_t(kingSquare) + 1;
+        if (structure.ShelterKingPlusOne == key)
+            return structure.ShelterMg;
+        ValueType mg = 0;
+        const File kingFile = FileOf(kingSquare);
+        const Rank kingRank = RankOf(kingSquare);
         const BitBoard pawnMask = InFrontOrEqual<C>(kingRank);
 
         // King Shield
@@ -497,6 +480,41 @@ namespace Storm
                 mg += PawnStorm[unopposed][index];
             }
         }
+
+        structure.ShelterKingPlusOne = key;
+        structure.ShelterMg = mg;
+        return mg;
+    }
+
+    template<Color C>
+    void EvaluateKingSafety(const Position& position, EvaluationResult& result, EvaluationData& data, PawnStructureScore& structure)
+    {
+        int mg = 0;
+        int eg = 0;
+
+        SquareIndex kingSquare = position.GetKingSquare(C);
+
+        BitBoard safeChecks = data.CheckSquares[OtherColor(C)] & ~position.GetPieces(OtherColor(C));
+        safeChecks &=
+          ~data.AttackedBy[C][PIECE_ALL] | (data.AttackedByTwice[OtherColor(C)] & ~data.AttackedByTwice[C] &
+                                             (data.AttackedBy[C][PIECE_KING] | data.AttackedBy[C][PIECE_QUEEN]));
+        if (safeChecks)
+        {
+            data.AttackerCount[OtherColor(C)]++;
+            data.AttackUnits[OtherColor(C)] += Popcount(safeChecks) * SafeCheckWeight;
+        }
+
+        // Promoted attackers can push squared danger (and the total) beyond a short.
+        int danger = data.AttackUnits[OtherColor(C)] * data.AttackUnits[OtherColor(C)] *
+                     AttackerCountScaling[std::min(data.AttackerCount[OtherColor(C)], MaxAttackerCount - 1)] /
+                     MaxAttackerCount;
+        if (!position.GetPieces(OtherColor(C), PIECE_QUEEN))
+            danger = std::max(danger - 100, 0);
+        const int confinement = KingConfinement<C>(position, data, kingSquare);
+        mg -= danger + confinement * 3 / 4;
+        eg -= danger / 8 + confinement;
+
+        mg += PawnShelter<C>(position, kingSquare, structure);
 
         mg += GetPieceSquareValue<C, PIECE_KING, MIDGAME>(kingSquare);
         eg += GetPieceSquareValue<C, PIECE_KING, ENDGAME>(kingSquare);
@@ -617,12 +635,12 @@ namespace Storm
         // Promotions can create more non-pawn material than the initial
         // array. A tapered evaluation interpolates, never extrapolates.
         result.Stage = std::max(0, result.Stage);
-        const auto& pawnStructure = ProbePawnStructure(position);
+        auto& pawnStructure = ProbePawnStructure(position);
         EvaluatePawns<COLOR_WHITE>(position, result, data, pawnStructure.Side[COLOR_WHITE]);
         EvaluatePawns<COLOR_BLACK>(position, result, data, pawnStructure.Side[COLOR_BLACK]);
 
-        EvaluateKingSafety<COLOR_WHITE>(position, result, data);
-        EvaluateKingSafety<COLOR_BLACK>(position, result, data);
+        EvaluateKingSafety<COLOR_WHITE>(position, result, data, pawnStructure.Side[COLOR_WHITE]);
+        EvaluateKingSafety<COLOR_BLACK>(position, result, data, pawnStructure.Side[COLOR_BLACK]);
 
         // In exactly KBN versus K, drive the bare king toward a corner
         // matching the bishop, and bring our king close enough to contain it.
