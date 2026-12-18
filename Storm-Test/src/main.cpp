@@ -77,6 +77,27 @@ namespace Test
         REQUIRE(IsMateScore(MatedIn(10)));
     }
 
+    TEST_CASE("Bishop pair conversion prefers edges and a nearby attacking king", "[Evaluation]")
+    {
+        Init();
+        const auto term = [](const char* fen, Color side) {
+            return EvaluateDetailed(CreatePositionFromFEN(fen)).KingSafety[side][ENDGAME];
+        };
+        const auto corner = term("k7/8/8/8/8/2BB4/2K5/8 b - - 0 1", COLOR_WHITE) -
+                            term("k7/8/8/8/8/2B5/2K5/8 b - - 0 1", COLOR_WHITE);
+        const auto central = term("8/8/8/4k3/8/2BB4/2K5/8 b - - 0 1", COLOR_WHITE) -
+                             term("8/8/8/4k3/8/2B5/2K5/8 b - - 0 1", COLOR_WHITE);
+        const auto nearby = term("k7/8/2K5/8/8/2BB4/8/8 b - - 0 1", COLOR_WHITE) -
+                            term("k7/8/2K5/8/8/2B5/8/8 b - - 0 1", COLOR_WHITE);
+        const auto mirrored = term("8/2k5/2bb4/8/8/8/8/K7 w - - 0 1", COLOR_BLACK) -
+                              term("8/2k5/2b5/8/8/8/8/K7 w - - 0 1", COLOR_BLACK);
+        REQUIRE(corner > central);
+        REQUIRE(nearby > corner);
+        REQUIRE(mirrored == corner);
+        REQUIRE(term("k7/8/8/8/8/2B5/2K2B2/8 b - - 0 1", COLOR_WHITE) ==
+                term("k7/8/8/8/8/2B5/2K5/8 b - - 0 1", COLOR_WHITE));
+    }
+
     TEST_CASE("ZobristHash", "[Hash]")
     {
         Init();

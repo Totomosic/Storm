@@ -599,6 +599,28 @@ namespace Storm
             }
         }
 
+        // Unlike bishop-and-knight, an opposite-colour bishop pair can
+        // mate in any corner. Keep the attacking king nearby and reduce
+        // the bare king's room instead of shuffling the bishops aimlessly.
+        if (!allPawns && Popcount(position.GetPieces()) == 4)
+        {
+            const BitBoard bishops = position.GetPieces(PIECE_BISHOP);
+            constexpr BitBoard dark = BitBoard(0xAA55AA55AA55AA55ULL);
+            if ((bishops & dark) && (bishops & ~dark) &&
+                (bishops == position.GetPieces(COLOR_WHITE, PIECE_BISHOP) ||
+                 bishops == position.GetPieces(COLOR_BLACK, PIECE_BISHOP)))
+            {
+                const Color strong = position.GetPieces(COLOR_WHITE, PIECE_BISHOP) ? COLOR_WHITE : COLOR_BLACK;
+                const auto strongKing = position.GetKingSquare(strong);
+                const auto bareKing = position.GetKingSquare(OtherColor(strong));
+                const int file = FileOf(bareKing), rank = RankOf(bareKing);
+                const int cornerDistance = std::min(file, 7 - file) + std::min(rank, 7 - rank);
+                const int kingDistance =
+                  std::max(std::abs(int(FileOf(strongKing)) - file), std::abs(int(RankOf(strongKing)) - rank));
+                result.KingSafety[strong][ENDGAME] += 48 * (6 - cornerDistance) + 18 * (7 - kingDistance);
+            }
+        }
+
         EvaluateSpace<COLOR_WHITE>(position, result, data);
         EvaluateSpace<COLOR_BLACK>(position, result, data);
 
