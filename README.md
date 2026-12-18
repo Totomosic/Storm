@@ -37,6 +37,16 @@ option from GUI engine profiles; the executable ignores the legacy command.
 2. Run `make -j<number_of_cores> Storm-Cli config=dist` to build Storm.
 3. Build outputs are located in the `bin` directory.
 
+### Optional native GCC profile-guided CLI (Linux x86-64)
+
+After generating the Linux Makefiles normally, run:
+
+```sh
+python3 Scripts/build_pgo.py -j 2
+```
+
+This builds a separate `bin/pgo/Storm-Cli`: first an instrumented engine, then eight short classical UCI searches, then the final optimized executable. The fixed-node searches only collect compiler profiles; they are not strength benchmarks. GCC learns branch and function frequencies, not chess evaluation weights. A normal build is quicker and remains the default. The script never overwrites an existing engine; use `--output PATH` for a different destination. Rebuild and retrain after source changes. Python 3.8 or newer, GNU make, a recent GNU C++ compiler with profile support, and the ordinary Storm dependencies are required; no Python packages or downloaded training data are used. This recipe has been tested on native GCC 14.2 on x86-64; it does not change the MSVC, WebAssembly or ARM builds.
+
 ## Testing on Linux:
 1. After generating the Makefiles, run `make -j<number_of_cores> Storm-Cli Storm-Test config=dist`.
 2. Run `./bin/Dist-linux-x86_64/Storm-Test/Storm-Test` for the library tests.
