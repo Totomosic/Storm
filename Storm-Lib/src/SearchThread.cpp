@@ -116,9 +116,8 @@ namespace Storm
       const SearchCallback& callback)
     {
         m_Cancelled = cancelled;
-        StateInfo st;
+
         Position pos = position;
-        pos.Reset(&st);
         m_Limits = limits;
         const int maximumDepth = limits.Depth > 0 && !limits.Infinite ? std::min(limits.Depth, MAX_PLY) : MAX_PLY;
         auto result = BeginSearch(pos, maximumDepth, callback);
@@ -133,7 +132,6 @@ namespace Storm
 
     size_t Search::Perft(const Position& pos, int depth)
     {
-        StateInfo st;
         Position position = pos;
         UndoInfo undo;
         size_t total = 0;
@@ -145,7 +143,7 @@ namespace Storm
 
         for (Move move : moveList)
         {
-            position.ApplyMove(move, st, &undo);
+            position.ApplyMove(move, &undo);
             size_t perft = PerftPosition(position, depth - 1);
             position.UndoMove(move, undo);
 
@@ -179,7 +177,7 @@ namespace Storm
     {
         if (depth <= 0)
             return 1;
-        StateInfo st;
+
         Move moves[MAX_MOVES];
         Move* it = moves;
         Move* end;
@@ -196,7 +194,7 @@ namespace Storm
         while (it != end)
         {
             Move move = *it++;
-            position.ApplyMove(move, st, &undo);
+            position.ApplyMove(move, &undo);
             nodes += PerftPosition(position, depth - 1);
             position.UndoMove(move, undo);
         }
@@ -249,6 +247,51 @@ namespace Storm
         return {bestMove, ponderMove};
     }
 
+    static void ReportRootMove(const RootMove& bestMove, int pvIndex, int depth, int selDepth, bool upperBound,
+      bool lowerBound, size_t nodes, size_t elapsed, size_t hashfull, bool m_EnableLogging,
+      const Search::SearchCallback& callback)
+    {
+        if (m_EnableLogging)
+        {
+            std::lock_guard<std::mutex> lock(UciOutputMutex);
+            std::cout << "info depth " << depth << " seldepth " << selDepth << " score ";
+            if (!IsMateScore(bestMove.Score))
+            {
+                std::cout << "cp " << bestMove.Score;
+            }
+            else
+            {
+                if (bestMove.Score > 0)
+                    std::cout << "mate " << (GetPliesFromMateScore(bestMove.Score) / 2 + 1);
+                else
+                    std::cout << "mate " << -(GetPliesFromMateScore(bestMove.Score) / 2);
+            }
+            if (upperBound)
+                std::cout << " upperbound";
+            else if (lowerBound)
+                std::cout << " lowerbound";
+            std::cout << " nodes " << nodes << " nps "
+                      << size_t(nodes * 1000 / (elapsed + 1));
+            std::cout << " time " << elapsed << " hashfull "
+                      << hashfull << " multipv " << pvIndex + 1;
+            std::cout << " pv";
+            for (Move mv : bestMove.Pv)
+                std::cout << " " << UCI::FormatMove(mv);
+            std::cout << std::endl;
+        }
+        if (callback)
+        {
+            SearchResult result;
+            result.BestMove = bestMove.Pv[0];
+            result.Depth = depth;
+            result.SelDepth = selDepth;
+            result.PVIndex = pvIndex;
+            result.Score = bestMove.Score;
+            result.PV = bestMove.Pv;
+            callback(result);
+        }
+    }
+
     void Search::IterativeDeepeningSearch(Thread* thread, int maxDepth, const SearchCallback& callback)
     {
         SearchStack* stack = thread->Stack + Thread::StackOffset;
@@ -256,6 +299,10 @@ namespace Storm
         int multipv = std::min(
           std::max(m_Settings.MultiPv, GetMultiPv(m_Settings.SkillLevel)), std::min(20, (int)thread->RootMoves.size()));
 
+        // MultiPV positions are not ranked until every requested line at this
+        // depth has been searched. Keep the last completed ranking on stop.
+        const bool coherentMultiPv = m_Settings.MultiPv > 1 && multipv > 1;
+        std::vector<RootMove> completedRootMoves;
         int depthSinceMoveChange = 0;
         float evalAverage = 0;
 
@@ -275,11 +322,23 @@ namespace Storm
             }
 
             if (ShouldStopSearch(thread))
+            {
+                if (coherentMultiPv && thread->IsMain() && !completedRootMoves.empty())
+                    thread->RootMoves.swap(completedRootMoves);
                 break;
+            }
 
             for (RootMove& mv : thread->RootMoves)
                 mv.PreviousScore = mv.Score;
             std::stable_sort(thread->RootMoves.begin(), thread->RootMoves.end());
+            if (coherentMultiPv && thread->IsMain())
+            {
+                completedRootMoves = thread->RootMoves;
+                for (int i = 0; i < std::min(multipv, m_Settings.MultiPv); i++)
+                    ReportRootMove(thread->RootMoves[i], i, thread->Depth, thread->RootMoves[i].SelDepth,
+                      false, false, GetTotalNodes(), m_TimeManager.TotalElapsedMs(), m_TranspositionTable.HashFull(),
+                      m_EnableLogging, callback);
+            }
 
             // If playing a match, break if only one legal move
             if (thread->RootMoves.size() == 1 && (m_Limits.WhiteTime > 0 || m_Limits.BlackTime > 0))
@@ -315,6 +374,7 @@ namespace Storm
     ValueType Search::AspirationWindowSearch(Thread* thread, SearchStack* stack, const SearchCallback& callback)
     {
         bool isMainThread = thread->ThreadIndex == 0;
+        const bool coherentMultiPv = m_Settings.MultiPv > 1 && thread->RootMoves.size() > 1;
         int depth = thread->Depth;
         ValueType value = thread->RootMoves[0].PreviousScore;
         ValueType delta = 0;
@@ -339,50 +399,14 @@ namespace Storm
             if (ShouldStopSearch(thread))
                 break;
 
-            if (isMainThread && ((value > alpha && value < beta) || m_TimeManager.TotalElapsedMs() > 3000) &&
+            RootMove& best = thread->RootMoves[thread->PvIndex];
+            best.SelDepth = thread->SelDepth;
+            if (!coherentMultiPv && isMainThread && ((value > alpha && value < beta) || m_TimeManager.TotalElapsedMs() > 3000) &&
                 thread->PvIndex < m_Settings.MultiPv)
             {
-                size_t nodes = GetTotalNodes();
-                RootMove& bestMove = thread->RootMoves[thread->PvIndex];
-                if (m_EnableLogging)
-                {
-                    std::lock_guard<std::mutex> lock(UciOutputMutex);
-                    std::cout << "info depth " << depth << " seldepth " << thread->SelDepth << " score ";
-                    if (!IsMateScore(bestMove.Score))
-                    {
-                        std::cout << "cp " << bestMove.Score;
-                    }
-                    else
-                    {
-                        if (bestMove.Score > 0)
-                            std::cout << "mate " << (GetPliesFromMateScore(bestMove.Score) / 2 + 1);
-                        else
-                            std::cout << "mate " << -(GetPliesFromMateScore(bestMove.Score) / 2);
-                    }
-                    if (bestMove.Score <= alpha)
-                        std::cout << " upperbound";
-                    else if (bestMove.Score >= beta)
-                        std::cout << " lowerbound";
-                    std::cout << " nodes " << nodes << " nps "
-                              << size_t(nodes * 1000 / (m_TimeManager.TotalElapsedMs() + 1));
-                    std::cout << " time " << m_TimeManager.TotalElapsedMs() << " hashfull "
-                              << m_TranspositionTable.HashFull() << " multipv " << thread->PvIndex + 1;
-                    std::cout << " pv";
-                    for (Move mv : bestMove.Pv)
-                        std::cout << " " << UCI::FormatMove(mv);
-                    std::cout << std::endl;
-                }
-                if (callback)
-                {
-                    SearchResult result;
-                    result.BestMove = bestMove.Pv[0];
-                    result.Depth = depth;
-                    result.SelDepth = thread->SelDepth;
-                    result.PVIndex = thread->PvIndex;
-                    result.Score = bestMove.Score;
-                    result.PV = bestMove.Pv;
-                    callback(result);
-                }
+                ReportRootMove(best, thread->PvIndex, depth, best.SelDepth,
+                  best.Score <= alpha, best.Score >= beta, GetTotalNodes(), m_TimeManager.TotalElapsedMs(),
+                  m_TranspositionTable.HashFull(), m_EnableLogging, callback);
             }
 
             if (value <= alpha && value != -VALUE_MATE)
@@ -430,7 +454,7 @@ namespace Storm
             return Evaluate(position);
 
         const bool inCheck = position.InCheck();
-        StateInfo st;
+
         Move pv[MAX_PLY];
         Move quietMoves[MAX_MOVES];
         int quietMoveCount = 0;
@@ -541,7 +565,7 @@ namespace Storm
                 if (!TryVisitNode(thread))
                     return VALUE_NONE;
                 UndoInfo undo;
-                position.ApplyNullMove(st, &undo);
+                position.ApplyNullMove(&undo);
 
                 (stack + 1)->PreviousArrival = COLOR_PIECE_NONE;
                 (stack + 1)->LastNullPly = stack->Ply + 1;
@@ -576,7 +600,7 @@ namespace Storm
                         if (!TryVisitNode(thread))
                             return VALUE_NONE;
                         stack->CurrentMove = move;
-                        position.ApplyMove(move, st, &undo);
+                        position.ApplyMove(move, &undo);
                         (stack + 1)->PreviousArrival = position.GetPieceOnSquare(GetToSquare(move));
                         (stack + 1)->ExtensionsLeft = stack->ExtensionsLeft;
                         ValueType value =
@@ -708,7 +732,7 @@ namespace Storm
 
             if (!TryVisitNode(thread))
                 return VALUE_NONE;
-            position.ApplyMove(move, st, &undo, givesCheck);
+            position.ApplyMove(move, &undo, givesCheck);
             (stack + 1)->PreviousArrival = position.GetPieceOnSquare(GetToSquare(move));
             (stack + 1)->ExtensionsLeft = stack->ExtensionsLeft - depthExtension;
 
@@ -849,7 +873,6 @@ namespace Storm
 
         ValueType futilityBase = -VALUE_MATE;
 
-        StateInfo st;
         Move pv[MAX_PLY];
         UndoInfo undo;
 
@@ -938,7 +961,7 @@ namespace Storm
 
             if (!TryVisitNode(thread))
                 return VALUE_NONE;
-            position.ApplyMove(move, st, &undo, givesCheck);
+            position.ApplyMove(move, &undo, givesCheck);
             stack->CurrentMove = move;
             pv[0] = MOVE_NONE;
             ValueType value = -QuiescenceSearch<IsPvNode>(thread, stack + 1, 0, -beta, -alpha, cutNode);
@@ -1155,7 +1178,6 @@ namespace Storm
         thread->RootMoves = GenerateRootMoves(position, m_Limits.Only);
         thread->PositionHistory = std::make_unique<ZobristHash[]>(m_PositionHistory.size() + MAX_PLY + 1 + count);
         thread->Position = position;
-        thread->Position.Reset(&thread->RootStateInfo);
         thread->PvIndex = 0;
         thread->ThreadIndex = index;
         if (!thread->Initialized)

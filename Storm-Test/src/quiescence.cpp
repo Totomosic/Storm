@@ -20,6 +20,25 @@ namespace Storm
             return search.IsDraw(position, &frame);
         }
 
+        static ValueType StandPat(Position p, bool prefill)
+        {
+            Search search;
+            search.GetTranspositionTable().SetSize(1024 * 1024);
+            search.SetLogging(false);
+            search.InitTimeManagement(p);
+            search.CreateAndInitializeThreads(p, 1);
+            Search::Thread& t = search.m_Threads.front();
+            SearchStack* frame = t.Stack + Search::Thread::StackOffset;
+            if (prefill)
+            {
+                bool found = false;
+                const auto key = p.GetTranspositionHash();
+                auto* entry = search.GetTranspositionTable().GetEntry(key, found);
+                entry->Update(key, MOVE_NONE, -3, BOUND_UPPER, VALUE_DRAW, Evaluate(t.Position));
+            }
+            return search.AlphaBetaSearch<false>(&t, frame, 0, -18001, -18000, true);
+        }
+
         static std::pair<ValueType, size_t> SearchWindow(Position position, int depth, ValueType beta)
         {
             Search search;
@@ -61,6 +80,25 @@ namespace Test
         for (char piece : std::string("bnqr"))
             moves.push_back(prefix + piece);
         return moves;
+    }
+
+    TEST_CASE("TT retains the exact stand-pat score even after several promotions", "[ExactStaticTT]")
+    {
+        Init();
+        // A legal-material position after two promotions. Both sides still have legal moves.
+        for (const auto* fen : {"7k/8/8/8/8/8/PPPPPP2/KQQQRRBN w - - 0 1",
+                                "7k/8/8/8/8/8/PPPPPP2/KQQQRRBN b - - 0 1",
+                                "7k/8/8/8/8/8/PPPP4/KQQQQQBN w - - 0 1",
+                                "7k/8/8/8/8/8/PPPP4/KQQQQQBN b - - 0 1"})
+        {
+            auto p = CreatePositionFromFEN(fen);
+            CAPTURE(fen);
+            const ValueType raw = Evaluate(p);
+            REQUIRE(std::abs(int(raw)) > 4000);
+            CHECK(TerminalSearchTestAccess::StandPat(p, false) == raw);
+            CHECK(TerminalSearchTestAccess::StandPat(p, true) == raw);
+        }
+        STATIC_REQUIRE(sizeof(TranspositionTableEntry) == 16);
     }
 
     TEST_CASE("Quiescence searches all quiet promotions once without widening ProbCut", "[Quiescence]")
@@ -128,6 +166,30 @@ namespace Test
             const Position position = CreatePositionFromFEN(fen);
             REQUIRE_FALSE(position.InCheck());
             REQUIRE(HasLegalMoveNotInCheck(position));
+        }
+    }
+
+    TEST_CASE("A speculative null move restores the full-move number", "[SearchTerminal]")
+    {
+        Init();
+        for (const char* fen : {"7k/8/8/3pP3/8/8/8/K7 w - d6 0 37",
+                                "7k/8/8/8/3Pp3/8/8/K7 b - d3 0 37"})
+        {
+            Position p = CreatePositionFromFEN(fen);
+            const auto start = GetFENFromPosition(p);
+            const auto clock = p.TotalTurns;
+            const auto color = p.ColorToMove;
+            const auto hash = p.Hash;
+            for (int attempt = 0; attempt < 3; ++attempt)
+            {
+                UndoInfo undo{};
+                p.ApplyNullMove(&undo);
+                CHECK(p.TotalTurns == clock + (color == COLOR_BLACK));
+                CHECK(p.EnpassantSquare == SQUARE_INVALID);
+                p.UndoNullMove(undo);
+                CHECK(GetFENFromPosition(p) == start);
+                CHECK(p.Hash == hash);
+            }
         }
     }
 

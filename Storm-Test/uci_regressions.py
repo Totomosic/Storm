@@ -67,6 +67,57 @@ class UciRegressions(unittest.TestCase):
         self.engine.send(*commands)
         return self.engine.read_through("bestmove ", timeout=timeout)
 
+    def test_promotion_phase_interpolates_without_extrapolating(self):
+        line = "position startpos moves a2a4 h7h5 a4a5 h5h4 a5a6 h4h3 a6b7 h3g2"
+        # Both pawns can capture an unmoved rook and promote. A minor instead
+        # of a rook loses seven phase units; an extra queen must saturate MG.
+        mirrored_queen = "rnbqkbnr/1pppppPp/8/8/8/8/P1PPPPP1/qNBQKBNR w Kkq - 0 5"
+        for position, expected, tempo in [(line, 0, 10), (line + " b7a8n", 7, -10), (line + " b7a8q", 0, -10),
+                                          (line + " b7a8q g2h1q", 0, 10), ("position fen " + mirrored_queen, 0, 10)]:
+            with self.subTest(position=position):
+                self.engine.send(position, "eval", "isready")
+                out = self.engine.read_through("readyok")
+                phase = next(row for row in out if row.startswith("Game stage:"))
+                self.assertEqual(int(phase.split()[2]), expected)
+                if expected == 0:
+                    # FormatEvaluation reports White POV including tempo for the side to move.
+                    mg = int(next(row for row in out if "Total |" in row).split("|")[-1].split()[0])
+                    actual = int(next(row for row in out if row.startswith("Total evaluation:")).split()[2])
+                    self.assertEqual(actual, int((mg + tempo) * 3 / 4))
+
+    def test_classical_eval_white_pov_credits_tempo_to_the_mover(self):
+        start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"
+        for side, expected in (("w", 7), ("b", -7)):
+            self.engine.send("position fen " + start + " " + side + " KQkq - 0 1", "eval")
+            line = self.engine.read_through("Total evaluation: ")[-1]
+            self.assertEqual(line, f"Total evaluation: {expected} (white side)")
+
+    def test_classical_only_uci_ignores_legacy_network_option_and_file(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        (Path(temp.name) / "legacy.nnue").write_text("legacy engine file; do not open\n")
+        engine = Engine(EXECUTABLE, temp.name)
+        self.addCleanup(engine.close)
+        engine.send("uci")
+        intro = engine.read_through("uciok")
+        self.assertFalse(any("nnue" in line.lower() for line in intro), intro)
+
+        def completed_search():
+            engine.send("ucinewgame", "position startpos", "go depth 6")
+            lines = engine.read_through("bestmove ")
+            depth = next(line for line in reversed(lines) if line.startswith("info depth "))
+            # Timing/NPS are volatile: compare the score and principal variation.
+            fields = depth.split()
+            score = fields.index("score")
+            pv = fields.index("pv")
+            return fields[score + 1:score + 3], fields[pv + 1:], lines[-1]
+
+        baseline = completed_search()
+        engine.send("setoption name Use NNUE value true", "isready")
+        self.assertEqual(engine.read_through("readyok"), ["readyok"])
+        self.assertEqual(completed_search(), baseline)
+
+
     def test_same_colour_bishops_do_not_earn_bishop_pair(self):
         # These separated squares do not block each other's mobility. The piece
         # scores from single-bishop controls therefore add exactly unless there
@@ -97,6 +148,34 @@ class UciRegressions(unittest.TestCase):
                 self.engine.send(f"position fen {fen} - - 0 1", "eval", "isready")
                 return next(row for row in self.engine.read_through("readyok") if "Knights |" in row)
             self.assertEqual(knights(left), knights(right))
+
+    def test_completed_and_interrupted_multipv_agree_with_bestmove(self):
+        self.engine.send("setoption name Threads value 1", "setoption name Hash value 16",
+                         "setoption name MultiPV value 2")
+        for command, completed_depth in (("go depth 3", 3), ("go nodes 62", 1)):
+            with self.subTest(command=command):
+                self.engine.send("ucinewgame", "isready")
+                self.engine.read_through("readyok")
+                lines = self.search("position startpos", command)
+                by_depth = {}
+                for line in lines:
+                    if not line.startswith("info depth ") or " pv " not in line:
+                        continue
+                    row = line.split()
+                    pv = int(row[row.index("multipv") + 1])
+                    score = row.index("score") + 1
+                    self.assertEqual(row[score], "cp", line)
+                    self.assertNotIn("upperbound", row)
+                    self.assertNotIn("lowerbound", row)
+                    by_depth.setdefault(int(row[2]), []).append(
+                        (pv, int(row[score + 1]), row[row.index("pv") + 1])
+                    )
+                self.assertEqual(sorted(by_depth), list(range(1, completed_depth + 1)), lines)
+                for rows in by_depth.values():
+                    self.assertEqual([row[0] for row in rows], [1, 2], rows)
+                    self.assertGreaterEqual(rows[0][1], rows[1][1], rows)
+                    self.assertNotEqual(rows[0][2], rows[1][2], rows)
+                self.assertEqual(lines[-1].split()[1], by_depth[completed_depth][0][2], lines)
 
     def test_new_game_resets_learned_search_history(self):
         def snapshot():

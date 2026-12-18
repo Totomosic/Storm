@@ -4,6 +4,8 @@
 #include "Attacks.h"
 #include "MoveGeneration.h"
 
+#include <cstring>
+
 namespace Storm
 {
 
@@ -58,18 +60,12 @@ namespace Storm
         Hash.SetFromPosition(*this);
     }
 
-    void Position::Reset(StateInfo* st)
+    void Position::ApplyMove(Move move, UndoInfo* undo)
     {
-        m_StateInfo = st;
-        std::memset(m_StateInfo, 0, sizeof(StateInfo));
+        return ApplyMove(move, undo, GivesCheck(move));
     }
 
-    void Position::ApplyMove(Move move, StateInfo& st, UndoInfo* undo)
-    {
-        return ApplyMove(move, st, undo, GivesCheck(move));
-    }
-
-    void Position::ApplyMove(Move move, StateInfo& st, UndoInfo* undo, bool givesCheck)
+    void Position::ApplyMove(Move move, UndoInfo* undo, bool givesCheck)
     {
         STORM_ASSERT(ValidMove(move), "Invalid move");
         const SquareIndex fromSquare = GetFromSquare(move);
@@ -90,18 +86,6 @@ namespace Storm
         const Color otherColor = OtherColor(ColorToMove);
         const Rank otherBackRank = otherColor == COLOR_WHITE ? RANK_1 : RANK_8;
         const Rank castleRank = ColorToMove == COLOR_WHITE ? RANK_1 : RANK_8;
-
-        st.Previous = m_StateInfo;
-        m_StateInfo = &st;
-        m_StateInfo->Accumulator.computed[COLOR_WHITE] = false;
-        m_StateInfo->Accumulator.computed[COLOR_BLACK] = false;
-
-        auto& dp = m_StateInfo->DirtyPiece;
-        dp.dirty_num = 1;
-
-        dp.piece[0] = CreatePiece(movingPiece, ColorToMove);
-        dp.from[0] = fromSquare;
-        dp.to[0] = toSquare;
 
         undo->EnpassantSquare = EnpassantSquare;
         undo->CapturedPiece = capturedPiece;
@@ -142,16 +126,6 @@ namespace Storm
                     Hash.RemoveCastleKingside(otherColor);
                 }
             }
-            dp.dirty_num = 2;
-            dp.piece[1] = CreatePiece(capturedPiece, otherColor);
-            dp.from[1] = toSquare;
-            dp.to[1] = SQUARE_INVALID;
-
-            dp.to[0] = SQUARE_INVALID;
-            dp.piece[dp.dirty_num] = CreatePiece(promotionPiece, ColorToMove);
-            dp.from[dp.dirty_num] = SQUARE_INVALID;
-            dp.to[dp.dirty_num] = toSquare;
-            dp.dirty_num++;
         }
         else if (isCapture)
         {
@@ -170,22 +144,12 @@ namespace Storm
                     Hash.RemoveCastleKingside(otherColor);
                 }
             }
-            dp.dirty_num = 2;
-            dp.piece[1] = CreatePiece(capturedPiece, otherColor);
-            dp.from[1] = toSquare;
-            dp.to[1] = SQUARE_INVALID;
         }
         else if (isPromotion)
         {
             const Piece promotionPiece = GetPromotionPiece(move);
             RemovePiece(ColorToMove, movingPiece, fromSquare);
             AddPiece(ColorToMove, promotionPiece, toSquare);
-
-            dp.to[0] = SQUARE_INVALID;
-            dp.piece[dp.dirty_num] = CreatePiece(promotionPiece, ColorToMove);
-            dp.from[dp.dirty_num] = SQUARE_INVALID;
-            dp.to[dp.dirty_num] = toSquare;
-            dp.dirty_num++;
         }
         else if (movingPiece == PIECE_PAWN && abs(toRank - fromRank) == 2)
         {
@@ -198,33 +162,19 @@ namespace Storm
             const SquareIndex enpassantSquare = GetEnpassantSquare(toSquare, ColorToMove);
             RemovePiece(otherColor, PIECE_PAWN, enpassantSquare);
             MovePiece(ColorToMove, movingPiece, fromSquare, toSquare);
-
-            dp.dirty_num = 2;
-            dp.piece[1] = CreatePiece(PIECE_PAWN, otherColor);
-            dp.from[1] = enpassantSquare;
-            dp.to[1] = SQUARE_INVALID;
         }
         else if (isCastle)
         {
             MovePiece(ColorToMove, movingPiece, fromSquare, toSquare);
-            dp.piece[0] = CreatePiece(PIECE_KING, ColorToMove);
-            dp.from[0] = fromSquare;
-            dp.to[0] = toSquare;
-            dp.piece[1] = CreatePiece(PIECE_ROOK, ColorToMove);
-            dp.dirty_num = 2;
             if (toFile == FILE_G)
             {
                 // Kingside castle
                 MovePiece(ColorToMove, PIECE_ROOK, CreateSquare(FILE_H, toRank), CreateSquare(FILE_F, toRank));
-                dp.from[1] = CreateSquare(FILE_H, toRank);
-                dp.to[1] = CreateSquare(FILE_F, toRank);
             }
             else
             {
                 // Queenside castle
                 MovePiece(ColorToMove, PIECE_ROOK, CreateSquare(FILE_A, toRank), CreateSquare(FILE_D, toRank));
-                dp.from[1] = CreateSquare(FILE_A, toRank);
-                dp.to[1] = CreateSquare(FILE_D, toRank);
             }
         }
         else
@@ -360,21 +310,12 @@ namespace Storm
 
         ColorToMove = movingColor;
         Hash.FlipTeamToPlay();
-
-        m_StateInfo = m_StateInfo->Previous;
     }
 
-    void Position::ApplyNullMove(StateInfo& st, UndoInfo* undo)
+    void Position::ApplyNullMove(UndoInfo* undo)
     {
         STORM_ASSERT(!GetCheckers(), "Cannot be in check");
         const Color otherColor = OtherColor(ColorToMove);
-
-        st.Previous = m_StateInfo;
-        m_StateInfo = &st;
-        m_StateInfo->DirtyPiece.dirty_num = 0;
-        m_StateInfo->DirtyPiece.piece[0] = COLOR_PIECE_NONE;
-        m_StateInfo->Accumulator.computed[COLOR_WHITE] = false;
-        m_StateInfo->Accumulator.computed[COLOR_BLACK] = false;
 
         // CheckedBy is guaranteed to be ZERO_BB so no need to save it
         // Castling is not affected by null move so no need to save it
@@ -417,12 +358,11 @@ namespace Storm
 
         HalfTurnsSinceCaptureOrPush--;
 
-        if (ColorToMove == COLOR_BLACK)
+        // The side to move is still the opponent of the side that passed.
+        if (ColorToMove == COLOR_WHITE)
             TotalTurns--;
         ColorToMove = OtherColor(ColorToMove);
         Hash.FlipTeamToPlay();
-
-        m_StateInfo = m_StateInfo->Previous;
     }
 
     bool Position::IsPseudoLegal(Move move) const

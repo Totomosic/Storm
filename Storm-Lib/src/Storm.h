@@ -12,6 +12,7 @@
 namespace Storm
 {
 
-    void Init(const std::string& evalFilename = "");
+    // The optional argument is ignored; retained for existing bindings.
+    void Init(const std::string& = "");
 
 }

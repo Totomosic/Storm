@@ -10,11 +10,6 @@
 namespace Storm
 {
 
-    namespace NNUE
-    {
-        ValueType EvaluateNNUE(const Position& position, bool adjusted);
-    }
-
     // =======================================================================================================================================================================================
     // UTILS
     // =======================================================================================================================================================================================
@@ -152,9 +147,7 @@ namespace Storm
         }
     };
 
-    void InitEvaluation(const std::string& evalFilename);
-    bool IsNNUEAvailable();
-    std::string GetNNUEFilename();
+    void InitEvaluation();
 
     EvaluationResult EvaluateDetailed(const Position& position);
     ValueType Evaluate(const Position& position);
@@ -175,7 +168,7 @@ namespace Storm
     void EvaluateSpace(const Position& position, EvaluationResult& result, const EvaluationData& data);
 
     std::string FormatEvaluation(const EvaluationResult& result);
-    std::string FormatNNUEEvaluation(Position& position);
+    std::string FormatEvaluation(const EvaluationResult& result, Color sideToMove);
 
     inline bool InsufficientMaterial(const Position& position)
     {

@@ -14,12 +14,9 @@ namespace Storm
     {
     private:
         std::unordered_map<std::string, std::function<void(const std::vector<std::string>&)>> m_CommandMap;
-        bool m_UsingNNUE;
 
         OpeningBook m_OpeningBook;
 
-        StateInfo m_StateInfo;
-        StateInfo m_MoveStateInfo;
         Position m_CurrentPosition;
         Search m_Search;
         SearchSettings m_Settings;

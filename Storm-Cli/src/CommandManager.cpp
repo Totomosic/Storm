@@ -10,7 +10,6 @@ namespace Storm
 
     CommandManager::CommandManager()
         : m_CommandMap(),
-          m_UsingNNUE(IsNNUEAvailable()),
           m_OpeningBook(),
           m_CurrentPosition(CreateStartingPosition()),
           m_Search(),
@@ -19,7 +18,6 @@ namespace Storm
           m_UndoMove(MOVE_NONE),
           m_Undo()
     {
-        m_CurrentPosition.SetNetworkEnabled(m_UsingNNUE);
         m_CommandMap["help"] = [this](const std::vector<std::string>& args) { Help(); };
 
         m_CommandMap["isready"] = [this](const std::vector<std::string>& args) { IsReady(); };
@@ -131,18 +129,6 @@ namespace Storm
                 std::cout << "Cannot Undo" << std::endl;
         };
 
-        m_CommandMap["nnue"] = [this](const std::vector<std::string>& args)
-        {
-            if (m_UsingNNUE)
-            {
-                std::cout << "Using NNUE Evaluation :- " << GetNNUEFilename() << std::endl;
-            }
-            else
-            {
-                std::cout << "Using classical evaluation." << std::endl;
-            }
-        };
-
         ExecuteCommand("ucinewgame");
     }
 
@@ -200,8 +186,6 @@ namespace Storm
                   << std::endl;
         std::cout << "\t* Hash" << std::endl;
         std::cout << "\t\tSize of the hash table in MB. (default 32)" << std::endl;
-        std::cout << "\t* Use NNUE" << std::endl;
-        std::cout << "\t\tEnable/Disable the use of NNUE evaluation. (default true)" << std::endl;
         std::cout << "* d" << std::endl;
         std::cout << "\tPrint the current position." << std::endl;
         std::cout << "* position [fen <fenstring> | startpos] [moves <moves>...]" << std::endl;
@@ -231,8 +215,6 @@ namespace Storm
         std::cout << "\tShow information about the legal moves in the current position." << std::endl;
         std::cout << "* undo" << std::endl;
         std::cout << "\tUndo the last played move." << std::endl;
-        std::cout << "* nnue" << std::endl;
-        std::cout << "\tPrint information about the current network." << std::endl;
         std::cout << "* stop" << std::endl;
         std::cout << "\tStop searching as soon as possible." << std::endl;
         std::cout << "* quit" << std::endl;
@@ -257,7 +239,6 @@ namespace Storm
         std::cout << "option name Skill Level type spin default 20 min 1 max 20" << std::endl;
         std::cout << "option name Threads type spin default 1 min 1 max 256" << std::endl;
         std::cout << "option name Hash type spin default 32 min 1 max 262144" << std::endl;
-        std::cout << "option name Use NNUE type check default true" << std::endl;
 
         std::cout << "uciok" << std::endl;
     }
@@ -327,37 +308,6 @@ namespace Storm
             }
             m_Settings.HashBytes = bytes;
         }
-        else if (name == "use nnue" && value != nullptr)
-        {
-            std::string lowercaseValue = *value;
-            std::transform(lowercaseValue.begin(),
-              lowercaseValue.end(),
-              lowercaseValue.begin(),
-              [](char c) { return std::tolower(c); });
-            if (lowercaseValue == "true")
-            {
-                if (IsNNUEAvailable())
-                {
-                    m_UsingNNUE = true;
-                    m_CurrentPosition.SetNetworkEnabled(m_UsingNNUE);
-                    m_Search.Reset();
-                }
-                else
-                {
-                    std::cout << "Failed to load NNUE, unable to enable NNUE evaluation." << std::endl;
-                }
-            }
-            else if (lowercaseValue == "false")
-            {
-                m_UsingNNUE = false;
-                m_CurrentPosition.SetNetworkEnabled(m_UsingNNUE);
-                m_Search.Reset();
-            }
-            else
-            {
-                std::cout << "Invalid option value: " << *value << std::endl;
-            }
-        }
         /*if (name == "book")
 		{
 			m_OpeningBook.Clear();
@@ -377,8 +327,6 @@ namespace Storm
     void CommandManager::SetPosition(Position position)
     {
         m_CurrentPosition = position;
-        m_CurrentPosition.Reset(&m_StateInfo);
-        m_CurrentPosition.SetNetworkEnabled(m_UsingNNUE);
         m_Search.ClearPositionHistory();
         m_UndoMove = MOVE_NONE;
     }
@@ -413,8 +361,7 @@ namespace Storm
                         if (m_CurrentPosition.IsLegal(move))
                         {
                             m_Search.PushPosition(m_CurrentPosition.GetRepetitionHash());
-                            m_CurrentPosition.Reset(&m_StateInfo);
-                            m_CurrentPosition.ApplyMove(move, m_MoveStateInfo, &m_Undo);
+                            m_CurrentPosition.ApplyMove(move, &m_Undo);
                             m_UndoMove = move;
                             legal = true;
                         }
@@ -433,33 +380,14 @@ namespace Storm
 
     void CommandManager::Eval()
     {
-        StateInfo st;
-        Position position = m_CurrentPosition;
-        position.Reset(&st);
-
-        if (m_UsingNNUE)
-        {
-            std::cout << FormatNNUEEvaluation(position) << std::endl;
-            if (position.IsNetworkEnabled())
-                std::cout << "NNUE evaluation: "
-                          << NNUE::EvaluateNNUE(position, true) *
-                               (position.ColorToMove == COLOR_WHITE ? 1 : -1)
-                          << " (white side)" << std::endl;
-        }
-        else
-        {
-            EvaluationResult evaluation = EvaluateDetailed(position);
-            std::cout << FormatEvaluation(evaluation) << std::endl;
-        }
+        std::cout << FormatEvaluation(EvaluateDetailed(m_CurrentPosition), m_CurrentPosition.ColorToMove) << std::endl;
     }
 
     void CommandManager::Perft(int depth)
     {
         if (!m_Searching)
         {
-            StateInfo st;
             Position position = m_CurrentPosition;
-            position.Reset(&st);
             m_Search.Perft(position, depth);
         }
     }

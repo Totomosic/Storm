@@ -3,15 +3,11 @@
 #include "Format.h"
 #include "Kpk.h"
 
-#include "nnue/evaluate_nnue.h"
-#include <fstream>
-#include <filesystem>
+#include <algorithm>
+#include <cmath>
 
 namespace Storm
 {
-
-    static bool NNUEAvailable = false;
-    static std::string NNUEFilename = "";
 
     // ValueType PieceSquareTables[COLOR_MAX][PIECE_COUNT][GAME_STAGE_MAX][SQUARE_MAX];
     BitBoard PassedPawnMasks[COLOR_MAX][SQUARE_MAX];
@@ -35,51 +31,9 @@ namespace Storm
         }
     }
 
-    void InitEvaluation(const std::string& evalFilename)
+    void InitEvaluation()
     {
         InitPassedPawnMasks();
-
-        std::string networkFilename = "";
-        bool networkLoaded = false;
-        if (!evalFilename.empty())
-        {
-            std::ifstream stream(evalFilename, std::ios::binary);
-            networkLoaded = NNUE::load_eval(evalFilename, stream);
-            if (networkLoaded)
-                networkFilename = evalFilename;
-        }
-        if (!networkLoaded)
-        {
-            for (auto entry : std::filesystem::directory_iterator("."))
-            {
-                if (entry.is_regular_file() && entry.path().extension() == ".nnue")
-                {
-                    std::ifstream stream(entry.path().string(), std::ios::binary);
-                    networkLoaded = NNUE::load_eval(entry.path().string(), stream);
-                    if (networkLoaded)
-                    {
-                        networkFilename = entry.path().string();
-                        break;
-                    }
-                }
-            }
-        }
-        if (networkLoaded)
-            std::cout << "Loaded network " << networkFilename << std::endl;
-        else
-            std::cout << "Failed to load NNUE parameters" << std::endl;
-        NNUEAvailable = networkLoaded;
-        NNUEFilename = networkFilename;
-    }
-
-    bool IsNNUEAvailable()
-    {
-        return NNUEAvailable;
-    }
-
-    std::string GetNNUEFilename()
-    {
-        return NNUEFilename;
     }
 
     template<Color C>
@@ -102,7 +56,7 @@ namespace Storm
         result.Material[C][ENDGAME] = eg;
     }
 
-    // Normalize the handcrafted centipawn scale without changing the NNUE path.
+    // Normalize the classical evaluation to the engine's centipawn scale.
     constexpr ValueType ScaleClassicalScore(ValueType score)
     {
         return score * 3 / 4;
@@ -605,11 +559,37 @@ namespace Storm
         EvaluatePieces<COLOR_WHITE, PIECE_QUEEN>(position, result, data);
         EvaluatePieces<COLOR_BLACK, PIECE_QUEEN>(position, result, data);
 
+        // Promotions can create more non-pawn material than the initial
+        // array. A tapered evaluation interpolates, never extrapolates.
+        result.Stage = std::max(0, result.Stage);
         EvaluatePawns<COLOR_WHITE>(position, result, data);
         EvaluatePawns<COLOR_BLACK>(position, result, data);
 
         EvaluateKingSafety<COLOR_WHITE>(position, result, data);
         EvaluateKingSafety<COLOR_BLACK>(position, result, data);
+
+        // In exactly KBN versus K, drive the bare king toward a corner
+        // matching the bishop, and bring our king close enough to contain it.
+        // This guides conversion; it is not a win adjudication (pieces can hang).
+        if (!allPawns && Popcount(position.GetPieces()) == 4 &&
+            position.GetPieces(PIECE_BISHOP) && position.GetPieces(PIECE_KNIGHT))
+        {
+            const Color strong = position.GetPieces(COLOR_WHITE, PIECE_BISHOP) ? COLOR_WHITE : COLOR_BLACK;
+            if (position.GetPieces(strong, PIECE_KNIGHT))
+            {
+                const auto strongKing = position.GetKingSquare(strong);
+                const auto bareKing = position.GetKingSquare(OtherColor(strong));
+                const auto bishop = LeastSignificantBit(position.GetPieces(PIECE_BISHOP));
+                const int file = FileOf(bareKing), rank = RankOf(bareKing);
+                // Reflect one file axis for a light-square bishop: in that
+                // orientation the matching corners are always (0,0) and (7,7).
+                const int normalizedFile = ((int(FileOf(bishop)) + int(RankOf(bishop))) & 1) ? 7 - file : file;
+                const int cornerDistance = std::min(normalizedFile + rank, 14 - normalizedFile - rank);
+                const int kingDistance =
+                  std::max(std::abs(int(FileOf(strongKing)) - file), std::abs(int(RankOf(strongKing)) - rank));
+                result.KingSafety[strong][ENDGAME] += 48 * (7 - cornerDistance) + 18 * (7 - kingDistance);
+            }
+        }
 
         EvaluateSpace<COLOR_WHITE>(position, result, data);
         EvaluateSpace<COLOR_BLACK>(position, result, data);
@@ -624,11 +604,7 @@ namespace Storm
 
     ValueType Evaluate(const Position& position)
     {
-        ValueType eval;
-        if (position.IsNetworkEnabled())
-            eval = NNUE::EvaluateNNUE(position, true);
-        else
-            eval = ScaleClassicalScore(EvaluateDetailed(position).Result(position.ColorToMove));
+        ValueType eval = ScaleClassicalScore(EvaluateDetailed(position).Result(position.ColorToMove));
         eval = eval * (100 - position.HalfTurnsSinceCaptureOrPush) / 100;
         return eval;
     }
@@ -660,6 +636,11 @@ namespace Storm
     }
 
     std::string FormatEvaluation(const EvaluationResult& result)
+    {
+        return FormatEvaluation(result, COLOR_WHITE);
+    }
+
+    std::string FormatEvaluation(const EvaluationResult& result, Color sideToMove)
     {
         constexpr int SCORE_LENGTH = 6;
 
@@ -695,101 +676,12 @@ namespace Storm
             format += "KPK table: theoretical draw\n";
         if (result.IsWrongBishopDraw)
             format += "Wrong bishop and rook pawn: corner fortress draw\n";
-        format += "Total evaluation: " + std::to_string(ScaleClassicalScore(result.Result(COLOR_WHITE))) + " (white side)";
+        // Keep White POV, but award tempo to the side actually on move.
+        // This reports the raw static score, before any halfmove-clock damping.
+        const auto stm = ScaleClassicalScore(result.Result(sideToMove));
+        format += "Total evaluation: " + std::to_string(sideToMove == COLOR_WHITE ? stm : -stm) + " (white side)";
         return format;
 #undef FORMAT_TABLE_ROW
     }
 
-    std::string FormatNNUEEvaluation(Position& position)
-    {
-        auto formatCp = [](ValueType cp)
-        {
-            std::string buffer = "     ";
-            buffer[0] = (cp < 0 ? '-' : cp > 0 ? '+' : ' ');
-            cp = std::abs(cp * 100 / 130);
-
-            if (cp >= 10000)
-            {
-                buffer[1] = '0' + cp / 10000;
-                cp %= 10000;
-                buffer[2] = '0' + cp / 1000;
-                cp %= 1000;
-                buffer[3] = '0' + cp / 100;
-                cp %= 100;
-                buffer[4] = ' ';
-            }
-            else if (cp >= 1000)
-            {
-                buffer[1] = '0' + cp / 1000;
-                cp %= 1000;
-                buffer[2] = '0' + cp / 100;
-                cp %= 100;
-                buffer[3] = '.';
-                buffer[4] = '0' + cp / 10;
-            }
-            else
-            {
-                buffer[1] = '0' + cp / 100;
-                cp %= 100;
-                buffer[2] = '.';
-                buffer[3] = '0' + cp / 10;
-                cp %= 10;
-                buffer[4] = '0' + cp / 1;
-            }
-            return buffer;
-        };
-
-        ValueType baseEval = Evaluate(position);
-
-        std::stringstream ss;
-        for (Rank rank = RANK_8; rank >= RANK_1; rank--)
-        {
-            for (File file = FILE_A; file < FILE_MAX; file++)
-            {
-                ss << "+-------";
-            }
-            ss << "+\n";
-            for (File file = FILE_A; file < FILE_MAX; file++)
-            {
-                ColorPiece piece = position.GetPieceOnSquare(CreateSquare(file, rank));
-                char c = piece == COLOR_PIECE_NONE ? ' ' : UCI::PieceToString(TypeOf(piece), ColorOf(piece));
-                ss << "|   " << c << "   ";
-            }
-            ss << "|\n";
-            for (File file = FILE_A; file < FILE_MAX; file++)
-            {
-                ss << "| ";
-                SquareIndex square = CreateSquare(file, rank);
-                ColorPiece piece = position.GetPieceOnSquare(square);
-                if (piece != COLOR_PIECE_NONE && TypeOf(piece) != PIECE_KING)
-                {
-                    position.RemovePiece(square);
-                    position.GetState()->Accumulator.computed[COLOR_WHITE] = false;
-                    position.GetState()->Accumulator.computed[COLOR_BLACK] = false;
-
-                    ValueType eval = Evaluate(position);
-                    eval = position.ColorToMove == COLOR_WHITE ? eval : -eval;
-                    ValueType pieceValue = baseEval - eval;
-
-                    position.AddPiece(piece, square);
-                    position.GetState()->Accumulator.computed[COLOR_WHITE] = false;
-                    position.GetState()->Accumulator.computed[COLOR_BLACK] = false;
-                    ss << formatCp(pieceValue);
-                }
-                else
-                {
-                    ss << "     ";
-                }
-
-                ss << " ";
-            }
-            ss << "|\n";
-        }
-        for (File file = FILE_A; file < FILE_MAX; file++)
-        {
-            ss << "+-------";
-        }
-        ss << "+";
-        return ss.str();
-    }
 }

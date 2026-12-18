@@ -95,7 +95,6 @@ namespace Storm
             int ThreadIndex = 0;
             std::vector<RootMove> RootMoves;
             SearchTables Tables;
-            StateInfo RootStateInfo;
             Storm::Position Position;
 
         public:

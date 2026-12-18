@@ -6,8 +6,6 @@
 #include "ZobristHash.h"
 #include "Move.h"
 
-#include "nnue/nnue_accumulator.h"
-
 #ifdef SWIG
 #define STORM_API
 #define ValueType int16_t
@@ -16,29 +14,9 @@
 namespace Storm
 {
 
-    // Keep track of what a move changes on the board (used by NNUE)
-    struct STORM_API DirtyPiece
-    {
-    public:
-        // Number of changed pieces
-        int dirty_num;
-
-        // Max 3 pieces can change in one move. A promotion with capture moves
-        // both the pawn and the captured piece to SQ_NONE and the piece promoted
-        // to from SQ_NONE to the capture square.
-        ColorPiece piece[3];
-
-        // From and to squares, which may be SQ_NONE
-        SquareIndex from[3];
-        SquareIndex to[3];
-    };
-
+    // Legacy binding placeholder. Moves now need only UndoInfo.
     struct STORM_API StateInfo
     {
-    public:
-        Storm::NNUE::Accumulator Accumulator;
-        Storm::DirtyPiece DirtyPiece;
-        StateInfo* Previous;
     };
 
     struct STORM_API UndoInfo
@@ -103,24 +81,12 @@ namespace Storm
 
         PositionCache Cache;
 
-    private:
-        bool m_UseNetwork = false;
-        StateInfo* m_StateInfo = nullptr;
-
     public:
         void Initialize();
 
-        inline void SetNetworkEnabled(bool enabled)
-        {
-            m_UseNetwork = enabled;
-        }
-
-        void Reset(StateInfo* st);
-
-        inline StateInfo* GetState() const
-        {
-            return m_StateInfo;
-        }
+        // Kept for existing native and WebAssembly callers; there is no
+        // evaluation history to reset in the classical engine.
+        void Reset(StateInfo*) {}
 
         // The FEN's en passant target affects repetition identity only if
         // there is a legal capture. Keep the common case inline.
@@ -256,10 +222,19 @@ namespace Storm
         }
 
         bool GivesCheck(Move move) const;
-        void ApplyMove(Move move, StateInfo& st, UndoInfo* undo, bool givesCheck);
-        void ApplyMove(Move move, StateInfo& st, UndoInfo* undo);
+        void ApplyMove(Move move, UndoInfo* undo, bool givesCheck);
+        void ApplyMove(Move move, UndoInfo* undo);
         void UndoMove(Move move, const UndoInfo& undo);
-        void ApplyNullMove(StateInfo& st, UndoInfo* undo);
+        void ApplyNullMove(UndoInfo* undo);
+
+        // Source compatibility for legacy clients that still pass StateInfo.
+        void ApplyMove(Move move, StateInfo&, UndoInfo* undo, bool givesCheck)
+        {
+            ApplyMove(move, undo, givesCheck);
+        }
+        void ApplyMove(Move move, StateInfo&, UndoInfo* undo) { ApplyMove(move, undo); }
+        void ApplyNullMove(StateInfo&, UndoInfo* undo) { ApplyNullMove(undo); }
+
         void UndoNullMove(const UndoInfo& undo);
         bool IsPseudoLegal(Move move) const;
         bool IsLegal(Move move) const;
@@ -268,11 +243,6 @@ namespace Storm
         BitBoard GetAttackersTo(SquareIndex square, BitBoard blockers) const;
 
         bool SeeGE(Move move, ValueType threshold = 0) const;
-
-        inline bool IsNetworkEnabled() const
-        {
-            return m_UseNetwork;
-        }
 
         void AddPiece(ColorPiece piece, SquareIndex square);
         void RemovePiece(SquareIndex square);

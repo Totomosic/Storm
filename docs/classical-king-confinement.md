@@ -3,7 +3,7 @@
 An advanced enemy pawn can cramp a king even if it is blocked, undefended,
 or not passed. Storm scores this only when a rook or bishop also exerts
 direct pressure on the king or its adjacent squares. The term does not
-require queens and does not modify NNUE or the search.
+require queens and does not modify the search.
 
 A pawn on its fifth relative rank or farther must exclusively deny an
 otherwise legal king destination. The attack test uses occupancy without

@@ -41,6 +41,24 @@ namespace Test
         REQUIRE(second[index + 1] == 0);
     }
 
+    TEST_CASE("Bishop and knight conversion drives the bare king toward the bishop colour", "[Evaluation]")
+    {
+        Init();
+        // Compare the winning king's EG component to the same two kings
+        // plus bishop but without the knight. No pawn confinement is possible.
+        const auto term = [](const char* fen, Color c) {
+            return EvaluateDetailed(CreatePositionFromFEN(fen)).KingSafety[c][ENDGAME];
+        };
+        const auto good = term("7k/8/8/2KN4/1B6/8/8/8 w - - 0 1", COLOR_WHITE) -
+                        term("7k/8/8/2K5/1B6/8/8/8 w - - 0 1", COLOR_WHITE);
+        const auto bad = term("k7/8/8/2KN4/1B6/8/8/8 w - - 0 1", COLOR_WHITE) -
+                       term("k7/8/8/2K5/1B6/8/8/8 w - - 0 1", COLOR_WHITE);
+        REQUIRE(good > bad);
+        const auto mirror = term("8/8/8/1b6/2kn4/8/8/7K b - - 0 1", COLOR_BLACK) -
+                          term("8/8/8/1b6/2k5/8/8/7K b - - 0 1", COLOR_BLACK);
+        REQUIRE(mirror == good);
+    }
+
     TEST_CASE("ZobristHash", "[Hash]")
     {
         Init();
@@ -518,7 +536,6 @@ namespace Test
         REQUIRE(kingNear.Pawns[COLOR_WHITE][MIDGAME] == kingFar.Pawns[COLOR_WHITE][MIDGAME]);
 
         auto start = CreateStartingPosition();
-        start.SetNetworkEnabled(false);
         REQUIRE(Evaluate(start) == Tempo * 3 / 4);
     }
 

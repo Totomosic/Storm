@@ -207,7 +207,6 @@ EMSCRIPTEN_BINDINGS(Storm) {
 	constant("GAME_STAGE_MAX", GameStageMax);
 
 	function("Init", &Init);
-	function("IsNNUEAvailable", &IsNNUEAvailable);
 	function("PrintPosition", &PrintPosition);
 	function("OtherColor", &OtherColor);
 	function("CreateStartingPosition", &CreateStartingPosition);
@@ -407,7 +406,6 @@ EMSCRIPTEN_BINDINGS(Storm) {
 		.function("CanQueensideCastle", &PositionCanQueensideCastle)
 		.function("ApplyMove", &PositionApplyMove)
 		.function("Reset", &PositionReset)
-		.function("SetNetworkEnabled", &Position::SetNetworkEnabled)
 		.function("DeepClone", &PositionClone);
 	value_object<SearchLimits>("SearchLimits")
 		.field("Infinite", &SearchLimits::Infinite)

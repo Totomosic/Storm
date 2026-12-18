@@ -4,8 +4,9 @@ Created using ideas learned during the development of [Boxfish](https://github.c
 
 Example of the engine running [here](https://totomosic.github.io). (built to WebAssembly with Emscripten, note there is ~10x speed decrease compared to native code)
 
-Storm currently can use the same NNUE as Stockfish (future plans to train network independently).
-For now you should download a network from [https://tests.stockfishchess.org/nns](https://tests.stockfishchess.org/nns) and copy it into the working directory before you run the program. Storm will default to a classical evaluation if no network file is found.
+Storm uses a built-in classical evaluator. No external network file is needed. When
+upgrading from a build that advertised the old `Use NNUE` UCI option, remove that
+option from GUI engine profiles; the executable ignores the legacy command.
 
 ## Features
 - Bitboards and magic bitboard move generation
@@ -18,8 +19,7 @@ For now you should download a network from [https://tests.stockfishchess.org/nns
   - Adaptive null move pruning
   - Futility pruning
   - Late move reduction
-- Evaluation:
-  - NNUE
+- Classical evaluation: material, piece activity, pawn structure, king safety and endgame draws
 - All perft tests passed
 - Pondering
 - SEE move ordering
@@ -27,7 +27,6 @@ For now you should download a network from [https://tests.stockfishchess.org/nns
 ## Installing:
 1. Download or clone this repository (use flag `--recurse-submodules` or `--recursive` to include submodules).
 2. If on windows run the `Scripts/Win-GenProjects.bat` script to generate the Visual Studio 2019 project and solution files.
-3. For best performance, download a compatible NNUE from [here](https://tests.stockfishchess.org/nns) and copy into working directory. Working network [nn-76a8a7ffb820.nnue](https://tests.stockfishchess.org/api/nn/nn-cdf1785602d6.nnue). Storm will default to a classical evaluation if no valid network is found.
 
 ## Building on Windows:
 1. Run `Scripts/Win-GenProjects.bat` and build the solution using Visual Studio 2019.
@@ -51,6 +50,5 @@ On linux, must use the ```config=distshared``` when building.
 
 ## Building Emscripten
 1. Install emsdk
-2. If using NNUE, copy your NNUE network into the ```Storm-Emscripten``` directory
-3. Run ```emsdk activate``` then inside ```Storm-Emscripten``` run ```python build.py```
-4. Outputs are located in ```bin/Web```
+2. Run ```emsdk activate``` then inside ```Storm-Emscripten``` run ```python build.py```
+3. Outputs are located in ```bin/Web```

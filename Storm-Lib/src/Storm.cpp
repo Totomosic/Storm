@@ -3,7 +3,7 @@
 namespace Storm
 {
 
-    void Init(const std::string& evalFilename)
+    void Init(const std::string&)
     {
 #ifndef EMSCRIPTEN
         Logger::Init();
@@ -11,7 +11,7 @@ namespace Storm
         InitRays();
         InitAttacks();
         InitZobristHash();
-        InitEvaluation(evalFilename);
+        InitEvaluation();
         InitSearch();
     }
 

@@ -188,10 +188,10 @@ namespace Storm
                 moveString += "=" + GetPieceName(GetPromotionPiece(move));
             }
         }
-        StateInfo st;
+
         UndoInfo undo;
         Position pos = position;
-        pos.ApplyMove(move, st, &undo);
+        pos.ApplyMove(move, &undo);
         if (pos.InCheck())
         {
             Move buffer[MAX_MOVES];
@@ -341,8 +341,6 @@ namespace Storm
         bool inComment = false;
         std::string result = "";
 
-        StateInfo st;
-
         for (std::string& line : lines)
         {
             CleanupString(line, CharsToRemove, sizeof(CharsToRemove) / sizeof(char));
@@ -451,7 +449,7 @@ namespace Storm
                                         STORM_ASSERT(FormatMove(move, currentPosition) == str, "Invalid move");
                                         currentMatch.Moves.push_back(move);
                                         UndoInfo undo;
-                                        currentPosition.ApplyMove(move, st, &undo);
+                                        currentPosition.ApplyMove(move, &undo);
                                     }
                                     else
                                     {

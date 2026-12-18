@@ -1,5 +1,6 @@
 #pragma once
 #include "EvalConstants.h"
+#include <cstring>
 #include "Move.h"
 #include "ZobristHash.h"
 
@@ -10,8 +11,6 @@
 
 namespace Storm
 {
-
-    constexpr ValueType StaticEvalLimits = 4000;
 
     STORM_API enum EntryBound : uint8_t
     {
@@ -24,57 +23,48 @@ namespace Storm
     {
     private:
         ZobristHash m_Hash;
-        Move m_Move;
-        int8_t m_Depth;
-        uint32_t m_ValueAndBound;
+        struct Data
+        {
+            Move move;
+            int8_t depth;
+            EntryBound bound;
+            uint16_t encodedScore;
+            ValueType staticEval;
+        };
+        static_assert(sizeof(Data) == sizeof(uint64_t), "TT metadata must remain one word");
+        // Copy one complete metadata word on replacement; memcpy keeps access to
+        // the native-sized fields well-defined without a bit-field ABI dependency.
+        uint64_t m_Word;
+        inline Data Read() const
+        {
+            Data data;
+            std::memcpy(&data, &m_Word, sizeof(data));
+            return data;
+        }
 
     public:
-        inline ZobristHash GetHash() const
-        {
-            return m_Hash;
-        }
-
-        inline Move GetMove() const
-        {
-            return m_Move;
-        }
-
-        inline int GetDepth() const
-        {
-            return int(m_Depth);
-        }
-
-        // Mask out 3 most signficant bits
-        inline ValueType GetValue() const
-        {
-            return int((m_ValueAndBound >> 13) & 0xFFFF) + VALUE_NONE;
-        }
-
-        inline ValueType GetStaticEvaluation() const
-        {
-            return int(m_ValueAndBound & 0x1FFF) - StaticEvalLimits;
-        }
-
-        inline EntryBound GetBound() const
-        {
-            return EntryBound((m_ValueAndBound >> 29) & 0x3);
-        }
+        inline ZobristHash GetHash() const { return m_Hash; }
+        inline Move GetMove() const { return Read().move; }
+        inline int GetDepth() const { return Read().depth; }
+        inline EntryBound GetBound() const { return Read().bound; }
+        inline ValueType GetValue() const { return int(Read().encodedScore) + VALUE_NONE; }
+        inline ValueType GetStaticEvaluation() const { return Read().staticEval; }
 
         inline void Update(
           ZobristHash hash, Move move, int depth, EntryBound bound, ValueType value, ValueType staticEval)
         {
             STORM_ASSERT(value >= VALUE_NONE, "Invalid Value");
-            if (move != MOVE_NONE && m_Move == MOVE_NONE)
-                m_Move = move;
-            if ((bound == BOUND_EXACT && GetBound() != BOUND_EXACT) || hash != m_Hash || depth * 2 >= m_Depth)
+            if ((bound == BOUND_EXACT && GetBound() != BOUND_EXACT) || hash != m_Hash || depth * 2 >= GetDepth())
             {
-                m_Move = move;
                 m_Hash = hash;
-                m_Depth = depth;
-                m_ValueAndBound =
-                  (uint32_t(bound) << 29) | ((uint32_t(value - VALUE_NONE) & 0xFFFF) << 13) |
-                  (uint32_t(std::clamp(staticEval, ValueType(-StaticEvalLimits), StaticEvalLimits) + StaticEvalLimits) &
-                    0x1FFF);
+                const Data data{move, int8_t(depth), bound, uint16_t(value - VALUE_NONE), staticEval};
+                std::memcpy(&m_Word, &data, sizeof(data));
+            }
+            else if (move != MOVE_NONE && GetMove() == MOVE_NONE)
+            {
+                auto data = Read();
+                data.move = move;
+                std::memcpy(&m_Word, &data, sizeof(data));
             }
         }
     };
