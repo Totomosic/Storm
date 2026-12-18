@@ -88,16 +88,28 @@ namespace Storm
         }
     }
 
-    template<Color C>
-    void EvaluatePawns(const Position& position, EvaluationResult& result, const EvaluationData& data)
+    // Only pawn placement is part of the key. Blocked passers, king distances
+    // and attack-map threats remain in the live evaluation below.
+    struct PawnStructureScore
     {
-        constexpr Direction Up = C == COLOR_WHITE ? NORTH : SOUTH;
+        BitBoard Passed{};
+        ValueType Mg{}, Eg{};
+    };
 
+    struct PawnStructureEntry
+    {
+        BitBoard White{}, Black{};
+        PawnStructureScore Side[COLOR_MAX]{};
+    };
+
+    template<Color C>
+    static PawnStructureScore CalculatePawnStructureScore(const Position& position)
+    {
         constexpr Color Enemy = OtherColor(C);
         const BitBoard ownPawns = position.GetPieces(C, PIECE_PAWN);
         const BitBoard enemyPawns = position.GetPieces(Enemy, PIECE_PAWN);
         const BitBoard neighbors = Shift<EAST>(ownPawns) | Shift<WEST>(ownPawns);
-        const BitBoard supporters = neighbors | data.AttackedBy[C][PIECE_PAWN];
+        const BitBoard supporters = neighbors | GetPawnAttacks<C>(ownPawns);
 
         // Reduce adjacent pawn occupancy to one bit per file, then
         // broadcast across all ranks for the isolated-pawn test.
@@ -125,40 +137,75 @@ namespace Storm
             const Rank rank = RankOf(square);
             const Rank relativeRank = RelativeRank<C>(rank);
             const bool supported = bool(supporters & square);
-            const BitBoard push = Shift<Up>(GetSquareBB(square));
-            if (passers & square)
-            {
-                int passedMg = GetPassedPawnValue<C, MIDGAME>(rank);
-                int passedEg = GetPassedPawnValue<C, ENDGAME>(rank);
-                if (supported)
-                {
-                    passedMg += (SupportedPassedPawn[MIDGAME] * int(relativeRank)) / 5;
-                    passedEg += (SupportedPassedPawn[ENDGAME] * int(relativeRank)) / 5;
-                }
-                if (push & position.GetPieces())
-                {
-                    passedMg = passedMg * 2 / 3;
-                    passedEg = passedEg * 2 / 3;
-                }
-                if (relativeRank >= RANK_4)
-                {
-                    // Evaluate a king's ability to reach the pawn's next square, not its current square.
-                    const SquareIndex stop = LeastSignificantBit(push);
-                    auto kingDistance = [stop](SquareIndex king)
-                    {
-                        return std::max(std::abs(FileOf(king) - FileOf(stop)), std::abs(RankOf(king) - RankOf(stop)));
-                    };
-                    passedEg += (kingDistance(position.GetKingSquare(OtherColor(C))) -
-                                 kingDistance(position.GetKingSquare(C))) * (int(relativeRank) - 2) * 4;
-                }
-                mg += passedMg;
-                eg += passedEg;
-            }
-            else if (supported)
+            if (!(passers & square) && supported)
             {
                 mg += 2 * int(relativeRank);
                 eg += 3 * int(relativeRank);
             }
+        }
+        return {passers, mg, eg};
+    }
+
+    static const PawnStructureEntry& ProbePawnStructure(const Position& position)
+    {
+        // The index may collide; compare both complete pawn boards for an exact hit.
+        // The zero-initialized entry is already correct for the pawnless case.
+        static thread_local PawnStructureEntry cache[512];
+        const BitBoard white = position.GetPieces(COLOR_WHITE, PIECE_PAWN);
+        const BitBoard black = position.GetPieces(COLOR_BLACK, PIECE_PAWN);
+        const uint64_t h = (uint64_t(white) ^ (uint64_t(black) * 0x9e3779b97f4a7c15ULL)) * 0xc6a4a7935bd1e995ULL;
+        auto& e = cache[h >> 55];
+        if (e.White != white || e.Black != black)
+        {
+            e.White = white;
+            e.Black = black;
+            e.Side[COLOR_WHITE] = CalculatePawnStructureScore<COLOR_WHITE>(position);
+            e.Side[COLOR_BLACK] = CalculatePawnStructureScore<COLOR_BLACK>(position);
+        }
+        return e;
+    }
+
+    template<Color C>
+    void EvaluatePawns(const Position& position, EvaluationResult& result, const EvaluationData& data,
+                       const PawnStructureScore& structure)
+    {
+        constexpr Direction Up = C == COLOR_WHITE ? NORTH : SOUTH;
+        const BitBoard ownPawns = position.GetPieces(C, PIECE_PAWN);
+        ValueType mg = structure.Mg, eg = structure.Eg;
+        const BitBoard supporters = Shift<EAST>(ownPawns) | Shift<WEST>(ownPawns) | data.AttackedBy[C][PIECE_PAWN];
+        BitBoard passers = structure.Passed;
+        while (passers)
+        {
+            const auto square = PopLeastSignificantBit(passers);
+            const auto rank = RankOf(square);
+            const auto relativeRank = RelativeRank<C>(rank);
+            const bool supported = bool(supporters & square);
+            const BitBoard push = Shift<Up>(GetSquareBB(square));
+            int passedMg = GetPassedPawnValue<C, MIDGAME>(rank);
+            int passedEg = GetPassedPawnValue<C, ENDGAME>(rank);
+            if (supported)
+            {
+                passedMg += (SupportedPassedPawn[MIDGAME] * int(relativeRank)) / 5;
+                passedEg += (SupportedPassedPawn[ENDGAME] * int(relativeRank)) / 5;
+            }
+            if (push & position.GetPieces())
+            {
+                passedMg = passedMg * 2 / 3;
+                passedEg = passedEg * 2 / 3;
+            }
+            if (relativeRank >= RANK_4)
+            {
+                // Evaluate a king's ability to reach the pawn's next square, not its current square.
+                const SquareIndex stop = LeastSignificantBit(push);
+                auto kingDistance = [stop](SquareIndex king)
+                {
+                    return std::max(std::abs(FileOf(king) - FileOf(stop)), std::abs(RankOf(king) - RankOf(stop)));
+                };
+                passedEg += (kingDistance(position.GetKingSquare(OtherColor(C))) -
+                         kingDistance(position.GetKingSquare(C))) * (int(relativeRank) - 2) * 4;
+            }
+            mg += passedMg;
+            eg += passedEg;
         }
 
         BitBoard safeArea = data.AttackedBy[C][PIECE_ALL] & ~data.AttackedBy[OtherColor(C)][PIECE_ALL];
@@ -570,8 +617,9 @@ namespace Storm
         // Promotions can create more non-pawn material than the initial
         // array. A tapered evaluation interpolates, never extrapolates.
         result.Stage = std::max(0, result.Stage);
-        EvaluatePawns<COLOR_WHITE>(position, result, data);
-        EvaluatePawns<COLOR_BLACK>(position, result, data);
+        const auto& pawnStructure = ProbePawnStructure(position);
+        EvaluatePawns<COLOR_WHITE>(position, result, data, pawnStructure.Side[COLOR_WHITE]);
+        EvaluatePawns<COLOR_BLACK>(position, result, data, pawnStructure.Side[COLOR_BLACK]);
 
         EvaluateKingSafety<COLOR_WHITE>(position, result, data);
         EvaluateKingSafety<COLOR_BLACK>(position, result, data);

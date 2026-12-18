@@ -212,6 +212,28 @@ namespace Test
         }
     }
 
+    TEST_CASE("Pawn structure reuse keeps blocker and king-dependent passer terms live", "[ClassicalPawns]")
+    {
+        const auto pawns = [](const char* fen, Color side)
+        {
+            const auto eval = EvaluateDetailed(CreatePositionFromFEN(fen));
+            return std::make_pair(eval.Pawns[side][MIDGAME], eval.Pawns[side][ENDGAME]);
+        };
+        constexpr auto open = "4k3/8/6P1/4P3/8/8/8/4K3 w - - 0 1";
+        constexpr auto blocked = "4k3/6n1/6P1/4P3/8/8/8/4K3 w - - 0 1";
+        constexpr auto farKing = "k7/8/6P1/4P3/8/8/8/4K3 w - - 0 1";
+        const auto initial = pawns(open, COLOR_WHITE);
+        const auto stopped = pawns(blocked, COLOR_WHITE);
+        const auto distant = pawns(farKing, COLOR_WHITE);
+        REQUIRE(stopped.first < initial.first);
+        REQUIRE(stopped.second < initial.second);
+        REQUIRE(distant.first == initial.first);
+        REQUIRE(distant.second > initial.second);
+        REQUIRE(pawns("4k3/8/8/8/4p3/6p1/8/4K3 b - - 0 1", COLOR_BLACK) == initial);
+        REQUIRE(pawns(open, COLOR_WHITE) == initial);
+
+    }
+
     TEST_CASE("TT retains the exact stand-pat score even after several promotions", "[ExactStaticTT]")
     {
         Init();
