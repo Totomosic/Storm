@@ -58,6 +58,9 @@ namespace Storm
         int PVIndex;
         int Depth;
         int SelDepth;
+        // Nominal full-search path including its horizon edge, before the
+        // quiescence continuations counted by the standard UCI seldepth.
+        int FullSearchDepth = 0;
     };
 
     struct STORM_API BestMove
@@ -91,6 +94,7 @@ namespace Storm
             std::atomic_size_t Nodes{0};
             int Depth = 0;
             int SelDepth = 0;
+            int FullSearchDepth = 0;
             int PvIndex = 0;
             int BestMoveChanges = 0;
             int ThreadIndex = 0;

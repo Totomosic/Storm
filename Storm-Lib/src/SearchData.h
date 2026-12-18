@@ -117,6 +117,7 @@ namespace Storm
         ValueType PreviousScore;
         int SelDepth;
         int SearchedDepth = 0;
+        int FullSearchDepth = 0;
 
     public:
         inline bool operator==(Move move) const

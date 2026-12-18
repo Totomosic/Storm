@@ -285,6 +285,7 @@ namespace Storm
             result.BestMove = bestMove.Pv[0];
             result.Depth = depth;
             result.SelDepth = selDepth;
+            result.FullSearchDepth = bestMove.FullSearchDepth;
             result.PVIndex = pvIndex;
             result.Score = bestMove.Score;
             result.PV = bestMove.Pv;
@@ -315,6 +316,7 @@ namespace Storm
             {
                 thread->PvIndex = i;
                 thread->SelDepth = 0;
+                thread->FullSearchDepth = 0;
                 ValueType value = AspirationWindowSearch(thread, stack, callback);
 
                 if (ShouldStopSearch(thread))
@@ -330,7 +332,12 @@ namespace Storm
 
             for (RootMove& mv : thread->RootMoves)
                 mv.PreviousScore = mv.Score;
-            std::stable_sort(thread->RootMoves.begin(), thread->RootMoves.end());
+            // Only the first multipv moves won a completed exact rank search.
+            // The remaining suffix can retain a provisional bound from the
+            // last rank's aspiration retries. Never promote one to an exact
+            // published row (or select it as the completed best move).
+            const auto rankedEnd = coherentMultiPv ? thread->RootMoves.begin() + multipv : thread->RootMoves.end();
+            std::stable_sort(thread->RootMoves.begin(), rankedEnd);
             if (coherentMultiPv && thread->IsMain())
             {
                 completedRootMoves = thread->RootMoves;
@@ -405,7 +412,8 @@ namespace Storm
                 break;
 
             RootMove& best = thread->RootMoves[thread->PvIndex];
-            best.SelDepth = thread->SelDepth;
+            best.SelDepth = std::max(thread->FullSearchDepth, thread->SelDepth);
+            best.FullSearchDepth = thread->FullSearchDepth;
             best.SearchedDepth = adjustedDepth;
             if (!coherentMultiPv && isMainThread && ((value > alpha && value < beta) || m_TimeManager.TotalElapsedMs() > 3000) &&
                 thread->PvIndex < m_Settings.MultiPv)
@@ -448,6 +456,9 @@ namespace Storm
         STORM_ASSERT(alpha < beta, "Invalid alpha beta bounds");
         STORM_ASSERT(!(IsPvNode && cutNode), "Invalid configuration");
 
+        // This separate diagnostic preserves the extension-budget invariant:
+        // quiescence can legally search beyond the full-search horizon.
+        thread->FullSearchDepth = std::max(thread->FullSearchDepth, stack->Ply);
         if (depth <= 0)
             return QuiescenceSearch<IsPvNode>(thread, stack, depth, alpha, beta, cutNode);
 
@@ -481,9 +492,6 @@ namespace Storm
         (stack + 1)->PositionHistory = stack->PositionHistory + 1;
         (stack + 1)->SkipMove = MOVE_NONE;
         (stack + 2)->Killers[0] = (stack + 2)->Killers[1] = MOVE_NONE;
-
-        if (stack->Ply >= thread->SelDepth)
-            thread->SelDepth = stack->Ply + 1;
 
         // Mate distance pruning
         if (!IsRoot)
@@ -802,10 +810,14 @@ namespace Storm
             if (IsRoot)
             {
                 RootMove& rootMove = *std::find(thread->RootMoves.begin(), thread->RootMoves.end(), move);
+                // A freshly considered move is provisional until it wins a
+                // completed aspiration pass. Never retain an old exact depth.
+                rootMove.SearchedDepth = 0;
+                rootMove.SelDepth = 0;
+                rootMove.FullSearchDepth = 0;
                 if (moveIndex == FirstMoveIndex || (value > alpha))
                 {
                     rootMove.Score = value;
-                    rootMove.SelDepth = 0;
                     rootMove.Pv.resize(1);
                     for (Move* m = (stack + 1)->PV; *m != MOVE_NONE; ++m)
                         rootMove.Pv.push_back(*m);
@@ -879,6 +891,9 @@ namespace Storm
         if (ShouldStopSearch(thread))
             return VALUE_NONE;
         Position& position = thread->Position;
+        // Count every reached ply, including forcing captures, evasions,
+        // draws and table hits below the nominal full-search horizon.
+        thread->SelDepth = std::max(thread->SelDepth, stack->Ply);
         const bool inCheck = position.InCheck();
 
         ValueType futilityBase = -VALUE_MATE;

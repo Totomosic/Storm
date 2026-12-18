@@ -131,6 +131,29 @@ namespace Test
         return moves;
     }
 
+    TEST_CASE("The extension allowance bounds full search, not subsequent exchanges", "[search][extensions]")
+    {
+        Init();
+        auto p = CreatePositionFromFEN("8/r3r3/5Q2/6K1/8/8/4k3/5n1N w - - 0 1");
+        Search search;
+        search.SetLogging(false);
+        SearchLimits limits;
+        limits.Depth = 8;
+        int last = 0;
+        bool extended = false, tactical = false;
+        search.SearchBestMove(p, limits, [&](const SearchResult& r)
+        {
+            CHECK(r.FullSearchDepth <= r.Depth + GetSearchExtensionBudget(r.Depth));
+            CHECK(r.SelDepth >= r.FullSearchDepth);
+            extended |= r.FullSearchDepth > r.Depth;
+            tactical |= r.SelDepth > r.FullSearchDepth;
+            last = r.Depth;
+        });
+        CHECK(last == 8);
+        CHECK(extended);
+        CHECK(tactical);
+    }
+
     TEST_CASE("A singular verification cannot use the excluded move as its legal-move witness", "[SingularWitness]")
     {
         Init();

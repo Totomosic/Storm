@@ -85,6 +85,31 @@ class UciRegressions(unittest.TestCase):
                 self.assertEqual(ranks, list(range(1, expected + 1)))
                 self.assertEqual(len({line[line.index("pv") + 1] for line in lines}), expected)
 
+    def test_multipv_never_promotes_a_provisional_aspiration_line(self):
+        # At depth five, rank three fails low, then high. An intermediate
+        # f2f3 was incorrectly promoted over a completed line during final sort.
+        moves = "g1f3 g8f6 g2g3 d7d5 f1g2 c7c6 e1g1 c8f5 d2d3 e7e6 b1d2 f8e7 f3h4 f5g4 d1e1 c6c5"
+        lines = self.search("setoption name MultiPV value 3", "position startpos moves " + moves, "go depth 5")
+        rows = [line.split() for line in lines if line.startswith("info depth ") and " multipv " in line]
+        # Fresh provisional moves have no completed SearchedDepth. Every row
+        # must carry this iteration's completion marker, not merely a sorted score.
+        self.assertEqual([(int(r[r.index("depth") + 1]), int(r[r.index("multipv") + 1])) for r in rows],
+                         [(depth, rank) for depth in range(1, 6) for rank in range(1, 4)])
+        for r in rows:
+            self.assertNotIn("lowerbound", r)
+            self.assertNotIn("upperbound", r)
+            self.assertGreaterEqual(int(r[r.index("seldepth") + 1]), len(r[r.index("pv") + 1:]))
+
+    def test_selective_depth_includes_quiescence(self):
+        # A depth-one castle enters a forcing capture chain. Selective depth is
+        # how far the engine actually looked, not just the full-search horizon.
+        fen = "2rqkb1r/pp2pppp/2bp1n2/6B1/4P3/2N5/PPPQ1PPP/R3KB1R w KQk - 0 9"
+        lines = self.search("position fen " + fen, "go depth 1 searchmoves e1c1")
+        info = next(line.split() for line in lines if line.startswith("info depth 1 "))
+        length = len(info) - 1 - info.index("pv")
+        self.assertGreaterEqual(length, 3)
+        self.assertGreaterEqual(int(info[info.index("seldepth") + 1]), length)
+
     def test_promotion_phase_interpolates_without_extrapolating(self):
         line = "position startpos moves a2a4 h7h5 a4a5 h5h4 a5a6 h4h3 a6b7 h3g2"
         # Both pawns can capture an unmoved rook and promote. A minor instead
@@ -276,8 +301,9 @@ class UciRegressions(unittest.TestCase):
                   if line.startswith("info depth ") and " seldepth " in line]
         self.assertEqual(depths[-1][0], 8, lines)
         self.assertTrue(any(sel_depth > depth for depth, sel_depth in depths), depths)
-        for depth, sel_depth in depths:
-            self.assertLessEqual(sel_depth, depth + 2 + depth // 2, depths)
+        # Full-search extension limits are checked separately by the native
+        # callback test. The UCI figure also includes quiescence continuations.
+        self.assertLess(max(sel_depth for _, sel_depth in depths), 40, depths)
 
     def test_depth_one_search_includes_quiet_promotion(self):
         lines = self.search("position fen 7k/8/8/8/8/8/p7/7K w - - 0 1", "go depth 1 searchmoves h1h2")
