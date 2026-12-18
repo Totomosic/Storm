@@ -670,4 +670,60 @@ namespace Test
         REQUIRE(format == "Rc8");
     }
 
+
+    TEST_CASE("Magic sliding attacks match ray walks for every relevant occupancy", "[SlidingAttacks]")
+    {
+        Init();
+        constexpr int directions[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
+        auto onBoard = [](int file, int rank) { return file >= 0 && file < 8 && rank >= 0 && rank < 8; };
+
+        size_t tested = 0;
+        for (int kind = 0; kind < 2; ++kind)
+        {
+            const bool rook = kind == 0;
+            for (SquareIndex from = a1; from < SQUARE_MAX; ++from)
+            {
+                auto trace = [&](BitBoard occupied, bool includeEdges)
+                {
+                    BitBoard attacks = ZERO_BB;
+                    for (int d = kind * 4; d < kind * 4 + 4; ++d)
+                    {
+                        const int df = directions[d][0], dr = directions[d][1];
+                        int f = FileOf(from) + df, r = RankOf(from) + dr;
+                        while (onBoard(f, r) && (includeEdges || onBoard(f + df, r + dr)))
+                        {
+                            const auto square = CreateSquare(File(f), Rank(r));
+                            attacks |= square;
+                            if (occupied & square)
+                                break;
+                            f += df;
+                            r += dr;
+                        }
+                    }
+                    return attacks;
+                };
+                auto lookup = [&](BitBoard occupied)
+                {
+                    return rook ? GetAttacks<PIECE_ROOK>(from, occupied) : GetAttacks<PIECE_BISHOP>(from, occupied);
+                };
+                const BitBoard mask = trace(ZERO_BB, false);
+                // Build each subset by its integer index, independently of the production carry-rippler.
+                const int count = 1 << Popcount(mask);
+                for (int i = 0; i < count; ++i)
+                {
+                    BitBoard occupied = ZERO_BB, bits = mask;
+                    for (int n = i; bits; n >>= 1)
+                    {
+                        const auto square = PopLeastSignificantBit(bits);
+                        if (n & 1)
+                            occupied |= square;
+                    }
+                    REQUIRE(lookup(occupied) == trace(occupied, true));
+                    REQUIRE(lookup(occupied | ~mask) == trace(occupied | ~mask, true));
+                    ++tested;
+                }
+            }
+        }
+        REQUIRE(tested == 107648);
+    }
 }

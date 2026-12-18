@@ -26,21 +26,6 @@ namespace Storm
     BitBoard s_RookTable[SQUARE_MAX][4096] = {{ZERO_BB}};
     BitBoard s_BishopTable[SQUARE_MAX][1024] = {{ZERO_BB}};
 
-    static BitBoard GetBlockersFromIndex(int index, BitBoard mask)
-    {
-        BitBoard blockers = ZERO_BB;
-        int bits = Popcount(mask);
-        for (int i = 0; i < bits; i++)
-        {
-            int bitPosition = PopLeastSignificantBit(mask);
-            if (index & (1 << i))
-            {
-                blockers |= BitBoard(1ULL << bitPosition);
-            }
-        }
-        return blockers;
-    }
-
     void InitRays()
     {
         if (!s_RaysInitialized)
@@ -193,13 +178,15 @@ namespace Storm
     {
         for (SquareIndex square = a1; square < FILE_MAX * RANK_MAX; square++)
         {
-            int maxBlockers = 1 << s_RookIndexBits[square];
-            for (int blockerIndex = 0; blockerIndex < maxBlockers; blockerIndex++)
+            const BitBoard mask = s_RookMasks[square];
+            // Unsigned carry-rippler visits each masked blocker subset exactly once.
+            BitBoard blockers = ZERO_BB;
+            do
             {
-                BitBoard blockers = GetBlockersFromIndex(blockerIndex, s_RookMasks[square]);
-                s_RookTable[square][(blockers * s_RookMagics[square]) >> (int)(64 - s_RookIndexBits[square])] =
+                s_RookTable[square][(blockers * s_RookMagics[square]) >> (64 - s_RookIndexBits[square])] =
                   GetRookAttacksSlow(square, blockers);
-            }
+                blockers = BitBoard((blockers - mask) & mask);
+            } while (blockers);
         }
     }
 
@@ -207,13 +194,15 @@ namespace Storm
     {
         for (SquareIndex square = a1; square < FILE_MAX * RANK_MAX; square++)
         {
-            int maxBlockers = 1 << s_BishopIndexBits[square];
-            for (int blockerIndex = 0; blockerIndex < maxBlockers; blockerIndex++)
+            const BitBoard mask = s_BishopMasks[square];
+            // Unsigned carry-rippler visits each masked blocker subset exactly once.
+            BitBoard blockers = ZERO_BB;
+            do
             {
-                BitBoard blockers = GetBlockersFromIndex(blockerIndex, s_BishopMasks[square]);
-                s_BishopTable[square][(blockers * s_BishopMagics[square]) >> (int)(64 - s_BishopIndexBits[square])] =
+                s_BishopTable[square][(blockers * s_BishopMagics[square]) >> (64 - s_BishopIndexBits[square])] =
                   GetBishopAttacksSlow(square, blockers);
-            }
+                blockers = BitBoard((blockers - mask) & mask);
+            } while (blockers);
         }
     }
 
