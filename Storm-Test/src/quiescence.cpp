@@ -39,6 +39,23 @@ namespace Storm
             return search.AlphaBetaSearch<false>(&t, frame, 0, -18001, -18000, true);
         }
 
+        static std::pair<ValueType, size_t> ExcludedWindow(
+          Position p, Move excluded, Move previous, int depth, ValueType beta)
+        {
+            Search search;
+            search.GetTranspositionTable().SetSize(1024 * 1024);
+            search.SetLogging(false);
+            search.InitTimeManagement(p);
+            search.CreateAndInitializeThreads(p, 1);
+            Search::Thread& t = search.m_Threads.front();
+            SearchStack* frame = t.Stack + Search::Thread::StackOffset;
+            frame->SkipMove = excluded;
+            (frame - 1)->CurrentMove = previous;
+            frame->PreviousArrival = p.GetPieceOnSquare(GetToSquare(previous));
+            const auto result = search.AlphaBetaSearch<false>(&t, frame, depth, beta - 1, beta, true);
+            return {result, t.Nodes.load()};
+        }
+
         static std::pair<ValueType, size_t> SearchWindow(Position position, int depth, ValueType beta)
         {
             Search search;
@@ -80,6 +97,33 @@ namespace Test
         for (char piece : std::string("bnqr"))
             moves.push_back(prefix + piece);
         return moves;
+    }
+
+    TEST_CASE("A singular verification cannot use the excluded move as its legal-move witness", "[SingularWitness]")
+    {
+        Init();
+        for (const auto* fen : {"5K2/8/6k1/8/8/r3r3/8/8 w - - 0 1",
+                                "8/8/R3R3/8/8/6K1/8/5k2 b - - 0 1"})
+        {
+            Position p = CreatePositionFromFEN(fen);
+            const auto legal = GetLegalMoves(p);
+            REQUIRE_FALSE(p.InCheck());
+            REQUIRE(legal.size() == 1);
+            const Move previous = p.ColorToMove == COLOR_WHITE ? CreateMove(a4, a3) : CreateMove(a5, a6);
+            const auto raw = Evaluate(p);
+            for (int depth : {4, 5, 6})
+            {
+                // Make ordinary reverse futility applicable in the same non-PV window.
+                const ValueType beta = raw - GetFutilityMargin(depth) - 20;
+                CAPTURE(fen, depth, raw, beta);
+                const auto unrestricted = TerminalSearchTestAccess::ExcludedWindow(p, MOVE_NONE, previous, depth, beta);
+                REQUIRE(unrestricted.first == raw);
+                REQUIRE(unrestricted.second == 0);
+                const auto excluded = TerminalSearchTestAccess::ExcludedWindow(p, legal.front(), previous, depth, beta);
+                CHECK(excluded.first == beta - 1);
+                CHECK(excluded.second == 0);
+            }
+        }
     }
 
     TEST_CASE("TT retains the exact stand-pat score even after several promotions", "[ExactStaticTT]")

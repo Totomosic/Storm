@@ -546,8 +546,9 @@ namespace Storm
                     return value;
             }
 
-            // Futility Pruning
-            if (position.GetNonPawnMaterial() > 0 && depth <= FutilityDepth &&
+            // Static reverse futility cannot prove that a legal move other
+            // than the singular candidate really reaches the verification bound.
+            if (stack->SkipMove == MOVE_NONE && position.GetNonPawnMaterial() > 0 && depth <= FutilityDepth &&
                 stack->StaticEvaluation - GetFutilityMargin(depth) >= beta)
             {
                 // A static cutoff must not turn a terminal draw into a score.
