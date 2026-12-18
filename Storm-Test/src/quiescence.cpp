@@ -56,6 +56,23 @@ namespace Storm
             return {result, t.Nodes.load()};
         }
 
+        static std::pair<ValueType, size_t> Rule50Window(Position p, Move previous, bool nullAllowed)
+        {
+            Search s;
+            s.GetTranspositionTable().SetSize(1024 * 1024);
+            s.SetLogging(false);
+            s.InitTimeManagement(p);
+            s.CreateAndInitializeThreads(p, 1);
+            Search::Thread& t = s.m_Threads.front();
+            SearchStack* frame = t.Stack + Search::Thread::StackOffset;
+            if (nullAllowed)
+            {
+                (frame - 1)->CurrentMove = previous;
+                frame->PreviousArrival = p.GetPieceOnSquare(GetToSquare(previous));
+            }
+            return {s.AlphaBetaSearch<false>(&t, frame, 2, -31, -30, true), t.Nodes.load()};
+        }
+
         static std::pair<ValueType, size_t> SearchWindow(Position position, int depth, ValueType beta)
         {
             Search search;
@@ -124,6 +141,44 @@ namespace Test
                 CHECK(excluded.second == 0);
             }
         }
+    }
+
+    TEST_CASE("A speculative pass cannot claim the 50-move draw", "[NullClock]")
+    {
+        Init();
+        for (const auto* fen : {"K3k3/1r6/8/1r6/8/8/P7/8 w - - 99 76",
+                                "8/p7/8/8/1R6/8/1R6/k3K3 b - - 99 76"})
+        {
+            auto p = CreatePositionFromFEN(fen);
+            CAPTURE(fen);
+            const auto original = GetFENFromPosition(p);
+            const auto hash = p.GetTranspositionHash();
+            const Move previous = p.ColorToMove == COLOR_WHITE ? CreateMove(h5, b5) : CreateMove(h4, b4);
+            auto moves = GetLegalMoves(p);
+            REQUIRE(moves.size() == 2);
+            for (Move move : moves)
+            {
+                REQUIRE(p.GetMovingPiece(move) == PIECE_PAWN);
+                UndoInfo u{};
+                p.ApplyMove(move, &u);
+                REQUIRE(p.HalfTurnsSinceCaptureOrPush == 0);
+                p.UndoMove(move, u);
+            }
+            REQUIRE(TerminalSearchTestAccess::Rule50Window(p, previous, false).first < -30);
+            CHECK(TerminalSearchTestAccess::Rule50Window(p, previous, true).first < -30);
+            UndoInfo undo{};
+            p.ApplyNullMove(&undo);
+            CHECK(p.HalfTurnsSinceCaptureOrPush == 99);
+            p.UndoNullMove(undo);
+            CHECK(p.GetTranspositionHash() == hash);
+            CHECK(GetFENFromPosition(p) == original);
+        }
+
+        // A real reversible move still advances the clock and can claim the draw.
+        auto quiet = CreatePositionFromFEN("6k1/8/8/8/8/8/3K4/R7 w - - 99 76");
+        UndoInfo u{};
+        quiet.ApplyMove(CreateMove(a1, a2), &u);
+        CHECK(quiet.HalfTurnsSinceCaptureOrPush == 100);
     }
 
     TEST_CASE("TT retains the exact stand-pat score even after several promotions", "[ExactStaticTT]")

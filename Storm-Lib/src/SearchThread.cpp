@@ -557,7 +557,10 @@ namespace Storm
 
             // Null move pruning
             if (depth >= NullMoveDepth && (stack - 1)->CurrentMove != MOVE_NONE && stack->SkipMove == MOVE_NONE &&
-                stack->StaticEvaluation >= beta && position.GetNonPawnMaterial() >= 2 * RookValueEg &&
+                // One real move from the rule-50 boundary, a speculative pass
+                // may suppress a forced pawn push or capture that resets the clock.
+                position.HalfTurnsSinceCaptureOrPush < 99 && stack->StaticEvaluation >= beta &&
+                position.GetNonPawnMaterial() >= 2 * RookValueEg &&
                 !IsMateScore(stack->StaticEvaluation))
             {
                 // Passing the turn assumes the side to move has a legal move.

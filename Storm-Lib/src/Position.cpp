@@ -333,7 +333,7 @@ namespace Storm
         Cache.CheckedBy = ZERO_BB;
         UpdateCheckInfo(ColorToMove);
 
-        HalfTurnsSinceCaptureOrPush++;
+        // A search-only pass is not a reversible game move for rule 50.
 
         if (ColorToMove == COLOR_BLACK)
             TotalTurns++;
@@ -355,8 +355,6 @@ namespace Storm
         memcpy(Cache.Pinners, undo.Pinners, sizeof(undo.Pinners));
         for (int i = 0; i < PIECE_COUNT; i++)
             Cache.CheckSquares[ColorToMove][i] = undo.CheckSquares[i];
-
-        HalfTurnsSinceCaptureOrPush--;
 
         // The side to move is still the opponent of the side that passed.
         if (ColorToMove == COLOR_WHITE)
