@@ -687,6 +687,32 @@ namespace Storm
             }
         }
 
+        // In an exact queen versus knight conversion, contain the
+        // defender and restrict the knight rather than just checking.
+        if (!allPawns && Popcount(position.GetPieces()) == 4 &&
+            position.GetPieces(PIECE_QUEEN) && position.GetPieces(PIECE_KNIGHT))
+        {
+            const Color strong = position.GetPieces(COLOR_WHITE, PIECE_QUEEN) ? COLOR_WHITE : COLOR_BLACK;
+            const Color weak = OtherColor(strong);
+            if (position.GetPieces(weak, PIECE_KNIGHT))
+            {
+                const auto sk = position.GetKingSquare(strong);
+                const auto wk = position.GetKingSquare(weak);
+                const auto q = LeastSignificantBit(position.GetPieces(strong, PIECE_QUEEN));
+                const auto n = LeastSignificantBit(position.GetPieces(weak, PIECE_KNIGHT));
+                const auto gap = [](SquareIndex a, SquareIndex b) {
+                    return std::max(std::abs(int(FileOf(a)) - int(FileOf(b))), std::abs(int(RankOf(a)) - int(RankOf(b))));
+                };
+                const int f = FileOf(wk), r = RankOf(wk);
+                const int edge = std::min({f, r, 7 - f, 7 - r});
+                const BitBoard escape = GetAttacks<PIECE_KNIGHT>(n) & ~wk &
+                                        ~GetAttacks<PIECE_KING>(sk) &
+                                        ~GetAttacks<PIECE_QUEEN>(q, position.GetPieces());
+                result.KingSafety[strong][ENDGAME] +=
+                  38 * (3 - edge) + 20 * (7 - gap(sk, wk)) + 10 * gap(n, wk) + 8 * (8 - Popcount(escape));
+            }
+        }
+
         EvaluateSpace<COLOR_WHITE>(position, result, data);
         EvaluateSpace<COLOR_BLACK>(position, result, data);
 

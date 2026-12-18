@@ -114,6 +114,24 @@ class UciRegressions(unittest.TestCase):
         self.assertEqual(depth2[score + 1:score + 3], ["mate", "-1"])
         self.assertEqual(lines[-1].split()[1], "e4f4")
 
+    def test_queen_knight_conversion_rewards_separation_only_in_the_four_piece_ending(self):
+        def king_endgame_term(board, colour):
+            self.engine.send(f"position fen {board} {colour} - - 0 1", "eval", "isready")
+            term = next(row for row in self.engine.read_through("readyok") if "King Safety |" in row)
+            return int(term.split("|")[1 if colour == "w" else 2].split()[1])
+
+        # Both knights have three safe destinations, but the first is much
+        # further from its king. This is a guidance score, not adjudication.
+        for colour, far, near in (
+                ("w", "7k/n7/8/8/5Q2/8/1K6/8", "7k/6n1/8/8/5Q2/8/1K6/8"),
+                ("b", "8/1k6/8/5q2/8/8/N7/7K", "8/1k6/8/5q2/8/8/6N1/7K")):
+            self.assertEqual(king_endgame_term(far, colour) - king_endgame_term(near, colour), 60)
+
+        # A fifth piece disables this material-specific guidance.
+        far = "7k/n7/8/8/5Q2/3P4/1K6/8"
+        near = "7k/6n1/8/8/5Q2/3P4/1K6/8"
+        self.assertEqual(king_endgame_term(far, "w"), king_endgame_term(near, "w"))
+
     def test_classical_only_uci_ignores_legacy_network_option_and_file(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
