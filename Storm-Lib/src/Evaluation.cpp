@@ -592,7 +592,13 @@ namespace Storm
         // corner by a lone bishop that never attacks that color complex.
         const SquareIndex corner = CreateSquare(FileOf(pawnSquare), attacker == COLOR_WHITE ? RANK_8 : RANK_1);
         constexpr BitBoard dark = BitBoard(0xAA55AA55AA55AA55ULL);
-        return position.GetKingSquare(OtherColor(attacker)) == corner &&
+        // The bare king also holds from any square adjacent to the corner.
+        // Neither a wrong-coloured bishop nor a rook pawn attacks the corner.
+        // Two neighbours of a corner touch, so the attacking king cannot
+        // guard it while the defending king is next to it. Even an immediate
+        // promotion there is undefended and can be captured.
+        const BitBoard cornerZone = GetSquareBB(corner) | GetAttacks<PIECE_KING>(corner);
+        return (cornerZone & position.GetKingSquare(OtherColor(attacker))) &&
                bool(bishops & dark) != bool(GetSquareBB(corner) & dark);
     }
 

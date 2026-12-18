@@ -471,6 +471,16 @@ class UciRegressions(unittest.TestCase):
     def test_classical_wrong_bishop_corner_fortress(self):
         cases = (
             ("k7/P4K2/8/8/8/8/5B2/8 w - - 45 209", True),  # wrong bishop, a-file
+            # The bare king can hold the corner from any neighbour, on either turn.
+            ("1k6/8/P7/8/5K2/8/5B2/8 b - - 0 1", True),
+            ("1k6/8/P7/8/5K2/8/5B2/8 w - - 0 1", True),
+            ("8/k7/P7/8/5K2/8/3B4/8 w - - 0 1", True),
+            ("8/1k6/8/P7/5K2/8/5B2/8 b - - 0 1", True),
+            ("8/5b2/8/5k2/8/p7/8/1K6 w - - 0 1", True),
+            ("6k1/8/7P/8/2K5/8/2B5/8 b - - 0 1", True),
+            # A right-coloured bishop or a king another square away is out of scope.
+            ("1k6/8/P7/8/5K2/8/4B3/8 b - - 0 1", False),
+            ("8/8/1k6/P7/5K2/8/5B2/8 b - - 0 1", False),
             ("8/5b2/8/8/8/8/p4k2/K7 b - - 45 209", True),  # color reflection
             ("7k/2K4P/8/8/8/8/2B5/8 w - - 0 1", True),    # file reflection
             ("k7/P7/1K6/8/8/8/4B3/8 w - - 0 1", False),    # right bishop, table win
@@ -484,6 +494,19 @@ class UciRegressions(unittest.TestCase):
                 self.assertEqual("Wrong bishop and rook pawn: corner fortress draw" in lines, draw)
                 if draw:
                     self.assertIn("Total evaluation: 0 (white side)", lines)
+
+    def test_quiescence_sees_the_quiet_corner_fortress(self):
+        # The forced bishop move hands the defender a quiet trip to the
+        # promotion corner. Static quiescence must not price it as winning.
+        for fen, move in (
+            ('1k6/8/P7/8/5K2/8/5B2/8 w - - 0 1', 'f2b6'),
+            ('8/5b2/8/5k2/8/p7/8/1K6 b - - 0 1', 'f7g8'),
+        ):
+            with self.subTest(fen=fen, move=move):
+                lines = self.search("ucinewgame", f"position fen {fen}", f"go depth 1 searchmoves {move}")
+                score = next(line for line in lines if line.startswith("info depth 1 "))
+                self.assertIn(" score cp 0 ", score)
+                self.assertEqual(lines[-1], "bestmove " + move)
 
     def test_nodes_respect_shared_limit(self):
         for threads in (1, 2):
