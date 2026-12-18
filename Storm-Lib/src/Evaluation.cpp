@@ -57,9 +57,16 @@ namespace Storm
     }
 
     // Normalize the classical evaluation to the engine's centipawn scale.
-    constexpr ValueType ScaleClassicalScore(ValueType score)
+    constexpr int ScaleClassicalScore(int score)
     {
         return score * 3 / 4;
+    }
+
+    constexpr ValueType BoundedStaticScore(int score)
+    {
+        // The adjacent band is reserved for search-proven mate distances.
+        constexpr int limit = MateIn(MAX_PLY) - 1;
+        return static_cast<ValueType>(std::clamp(score, -limit, limit));
     }
 
     template<Color C>
@@ -386,8 +393,8 @@ namespace Storm
     template<Color C>
     void EvaluateKingSafety(const Position& position, EvaluationResult& result, EvaluationData& data)
     {
-        ValueType mg = 0;
-        ValueType eg = 0;
+        int mg = 0;
+        int eg = 0;
 
         SquareIndex kingSquare = position.GetKingSquare(C);
         File kingFile = FileOf(kingSquare);
@@ -403,9 +410,10 @@ namespace Storm
             data.AttackUnits[OtherColor(C)] += Popcount(safeChecks) * SafeCheckWeight;
         }
 
-        ValueType danger = data.AttackUnits[OtherColor(C)] * data.AttackUnits[OtherColor(C)] *
-                           AttackerCountScaling[std::min(data.AttackerCount[OtherColor(C)], MaxAttackerCount - 1)] /
-                           MaxAttackerCount;
+        // Promoted attackers can push squared danger (and the total) beyond a short.
+        int danger = data.AttackUnits[OtherColor(C)] * data.AttackUnits[OtherColor(C)] *
+                     AttackerCountScaling[std::min(data.AttackerCount[OtherColor(C)], MaxAttackerCount - 1)] /
+                     MaxAttackerCount;
         if (!position.GetPieces(OtherColor(C), PIECE_QUEEN))
             danger = std::max(danger - 100, 0);
         const int confinement = KingConfinement<C>(position, data, kingSquare);
@@ -604,16 +612,16 @@ namespace Storm
 
     ValueType Evaluate(const Position& position)
     {
-        ValueType eval = ScaleClassicalScore(EvaluateDetailed(position).Result(position.ColorToMove));
-        eval = eval * (100 - position.HalfTurnsSinceCaptureOrPush) / 100;
-        return eval;
+        const int eval = ScaleClassicalScore(EvaluateDetailed(position).Result(position.ColorToMove));
+        const int timeScale = 100 - std::clamp(position.HalfTurnsSinceCaptureOrPush, 0, 100);
+        return BoundedStaticScore(eval * timeScale / 100);
     }
 
     // =================================================================================================================================
     //  FORMATTING
     // =================================================================================================================================
 
-    std::string FormatScore(ValueType score, int maxPlaces)
+    std::string FormatScore(int score, int maxPlaces)
     {
         int places = 1;
         if (std::abs(score) > 0)
@@ -644,7 +652,7 @@ namespace Storm
     {
         constexpr int SCORE_LENGTH = 6;
 
-        ValueType totals[COLOR_MAX][GAME_STAGE_MAX];
+        int totals[COLOR_MAX][GAME_STAGE_MAX];
         totals[COLOR_WHITE][MIDGAME] = result.GetTotal<COLOR_WHITE, MIDGAME>();
         totals[COLOR_WHITE][ENDGAME] = result.GetTotal<COLOR_WHITE, ENDGAME>();
         totals[COLOR_BLACK][MIDGAME] = result.GetTotal<COLOR_BLACK, MIDGAME>();
@@ -677,8 +685,8 @@ namespace Storm
         if (result.IsWrongBishopDraw)
             format += "Wrong bishop and rook pawn: corner fortress draw\n";
         // Keep White POV, but award tempo to the side actually on move.
-        // This reports the raw static score, before any halfmove-clock damping.
-        const auto stm = ScaleClassicalScore(result.Result(sideToMove));
+        // This reports the bounded static score, before any halfmove-clock damping.
+        const auto stm = BoundedStaticScore(ScaleClassicalScore(result.Result(sideToMove)));
         format += "Total evaluation: " + std::to_string(sideToMove == COLOR_WHITE ? stm : -stm) + " (white side)";
         return format;
 #undef FORMAT_TABLE_ROW

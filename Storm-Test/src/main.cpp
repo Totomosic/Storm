@@ -59,6 +59,24 @@ namespace Test
         REQUIRE(mirror == good);
     }
 
+    TEST_CASE("Classical static scores stay outside the mate band after promotions", "[Evaluation]")
+    {
+        Init();
+        auto p = CreatePositionFromFEN("8/1RB5/N1Q2N2/R5R1/3k3Q/N4K1B/8/B6Q b - - 0 1");
+        const auto result = EvaluateDetailed(p);
+        REQUIRE(result.GetStageTotal<MIDGAME>() > 32767);
+        REQUIRE(Evaluate(p) == MatedIn(MAX_PLY) + 1);
+        REQUIRE_FALSE(IsMateScore(Evaluate(p)));
+
+        // Apply the halfmove scale before clamping. Normal low evals and
+        // search mate encodings are unaffected; prolonged nonplay is neutral.
+        p.HalfTurnsSinceCaptureOrPush = 50;
+        REQUIRE(Evaluate(p) == (result.Result(COLOR_BLACK) * 3 / 4) / 2);
+        p.HalfTurnsSinceCaptureOrPush = 100;
+        REQUIRE(Evaluate(p) == VALUE_DRAW);
+        REQUIRE(IsMateScore(MatedIn(10)));
+    }
+
     TEST_CASE("ZobristHash", "[Hash]")
     {
         Init();

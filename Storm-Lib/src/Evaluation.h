@@ -14,7 +14,7 @@ namespace Storm
     // UTILS
     // =======================================================================================================================================================================================
 
-    constexpr int SignOf(ValueType value)
+    constexpr int SignOf(int value)
     {
         return int((value > 0) - (value < 0));
     }
@@ -81,7 +81,7 @@ namespace Storm
         ValueType Bishops[COLOR_MAX][GAME_STAGE_MAX];
         ValueType Rooks[COLOR_MAX][GAME_STAGE_MAX];
         ValueType Queens[COLOR_MAX][GAME_STAGE_MAX];
-        ValueType KingSafety[COLOR_MAX][GAME_STAGE_MAX];
+        int KingSafety[COLOR_MAX][GAME_STAGE_MAX];
         ValueType Space[COLOR_MAX][GAME_STAGE_MAX];
         ValueType Initiative;
         int Stage;
@@ -90,33 +90,30 @@ namespace Storm
 
     public:
         template<Color C, GameStage S>
-        inline ValueType GetTotal() const
+        inline int GetTotal() const
         {
-            ValueType eval = Material[C][S] + Pawns[C][S] + Knights[C][S] + Bishops[C][S] + Rooks[C][S] + Queens[C][S] +
+            int eval = Material[C][S] + Pawns[C][S] + Knights[C][S] + Bishops[C][S] + Rooks[C][S] + Queens[C][S] +
                              KingSafety[C][S] + Space[C][S];
             if constexpr (S == ENDGAME)
             {
-                eval += SignOf(eval) * std::max<ValueType>(Initiative, -std::abs(eval));
+                eval += SignOf(eval) * std::max<int>(Initiative, -std::abs(eval));
             }
             return eval;
         }
 
         template<GameStage S>
-        inline ValueType GetStageTotal() const
+        inline int GetStageTotal() const
         {
             return GetTotal<COLOR_WHITE, S>() - GetTotal<COLOR_BLACK, S>();
         }
 
-        inline ValueType Result(Color sideToMove) const
+        inline int Result(Color sideToMove) const
         {
             if (IsKpkDraw || IsWrongBishopDraw)
                 return VALUE_DRAW;
-            ValueType mg = GetStageTotal<MIDGAME>();
-            ValueType eg = GetStageTotal<ENDGAME>();
-            ValueType result = (mg * (GameStageMax - Stage) + eg * Stage) / GameStageMax;
-
-            constexpr SquareIndex index = CreateSquare(FILE_B, RANK_7);
-            constexpr ValueType value = PawnShield[index];
+            const int mg = GetStageTotal<MIDGAME>();
+            const int eg = GetStageTotal<ENDGAME>();
+            const int result = (mg * (GameStageMax - Stage) + eg * Stage) / GameStageMax;
 
             return (sideToMove == COLOR_WHITE ? result : -result) + Tempo;
         }

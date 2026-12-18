@@ -92,6 +92,28 @@ class UciRegressions(unittest.TestCase):
             line = self.engine.read_through("Total evaluation: ")[-1]
             self.assertEqual(line, f"Total evaluation: {expected} (white side)")
 
+    def test_promoted_attack_static_score_does_not_wrap_or_encode_mate(self):
+        # Both versions of this composed position have a legal king escape.
+        # The attacking-side advantage exceeds 32767 before CP scaling.
+        for fen, expected in (
+            ("8/1RB5/N1Q2N2/R5R1/3k3Q/N4K1B/8/B6Q b - - 0 1", 19899),
+            ("b6q/8/n4k1b/3K3q/r5r1/n1q2n2/1rb5/8 w - - 0 1", -19899),
+        ):
+            with self.subTest(fen=fen):
+                self.engine.send("position fen " + fen, "eval")
+                line = self.engine.read_through("Total evaluation: ")[-1]
+                self.assertEqual(line, f"Total evaluation: {expected} (white side)")
+
+    def test_promoted_attack_cannot_report_mate_for_bare_king(self):
+        # Black's only move is Kf4; White then has multiple legal mates.
+        # An overflowing quiet estimate previously printed "score mate 161"
+        # at depth 2, which is impossible for Black's bare king.
+        lines = self.search("position fen 1RN1N3/B7/5BR1/8/4k1BR/1QQ5/8/3K2Q1 b - - 0 1", "go depth 2")
+        depth2 = next(row.split() for row in lines if row.startswith("info depth 2 "))
+        score = depth2.index("score")
+        self.assertEqual(depth2[score + 1:score + 3], ["mate", "-1"])
+        self.assertEqual(lines[-1].split()[1], "e4f4")
+
     def test_classical_only_uci_ignores_legacy_network_option_and_file(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
