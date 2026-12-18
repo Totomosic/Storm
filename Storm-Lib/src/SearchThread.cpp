@@ -451,6 +451,12 @@ namespace Storm
         if (depth <= 0)
             return QuiescenceSearch<IsPvNode>(thread, stack, depth, alpha, beta, cutNode);
 
+        // Overlap the table read with draw checks and search-stack preparation.
+        // Excluded-move nodes must retain their distinct identity.
+        ZobristHash ttHash = position.GetTranspositionHash();
+        if (stack->SkipMove != MOVE_NONE)
+            ttHash ^= uint64_t(stack->SkipMove) << 32;
+        m_TranspositionTable.Prefetch(ttHash);
         stack->PositionHistory[0] = position.GetRepetitionHash();
         if (!IsRoot && IsDraw(position, stack))
             return VALUE_DRAW;
@@ -495,13 +501,7 @@ namespace Storm
         Move move;
 
         bool ttHit = false;
-        ZobristHash ttHash = position.GetTranspositionHash();
-        TranspositionTableEntry* ttEntry = nullptr;
-        if (stack->SkipMove != MOVE_NONE)
-        {
-            ttHash ^= uint64_t(stack->SkipMove) << 32;
-        }
-        ttEntry = m_TranspositionTable.GetEntry(ttHash, ttHit);
+        TranspositionTableEntry* ttEntry = m_TranspositionTable.GetEntry(ttHash, ttHit);
 
         ValueType ttValue = IsRoot ? thread->RootMoves[thread->PvIndex].Score :
                             ttHit  ? GetValueFromTT(ttEntry->GetValue(), stack->Ply) :
@@ -893,6 +893,8 @@ namespace Storm
 
         depth = inCheck ? -1 : 0;
 
+        const ZobristHash ttHash = position.GetTranspositionHash();
+        m_TranspositionTable.Prefetch(ttHash);
         stack->PositionHistory[0] = position.GetRepetitionHash();
 
         if (IsDraw(position, stack))
@@ -906,7 +908,6 @@ namespace Storm
         if (stack->Ply >= MAX_PLY)
             return Evaluate(position);
 
-        ZobristHash ttHash = position.GetTranspositionHash();
         bool ttHit;
         TranspositionTableEntry* ttEntry = m_TranspositionTable.GetEntry(ttHash, ttHit);
         Move ttMove = ttHit ? ttEntry->GetMove() : MOVE_NONE;

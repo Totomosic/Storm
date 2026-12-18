@@ -91,6 +91,17 @@ namespace Storm
             return entry;
         }
 
+        // A read-only hint; an absent table or an unsupported compiler is a no-op.
+        inline void Prefetch(const ZobristHash& hash) const
+        {
+#if defined(__GNUC__) || defined(__clang__)
+            if (m_Entries)
+                __builtin_prefetch(&m_Entries[HashToIndex(hash.Hash)], 0, 1);
+#else
+            (void)hash;
+#endif
+        }
+
         inline size_t HashToIndex(uint64_t hash) const
         {
             // STORM_ASSERT((hash & m_Mask) < m_EntryCount, "Invalid index");

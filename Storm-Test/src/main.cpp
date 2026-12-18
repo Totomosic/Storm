@@ -11,6 +11,28 @@ namespace Test
 
     using namespace Storm;
 
+    TEST_CASE("A transposition prefetch does not replace or create entries", "[Transposition]")
+    {
+        const ZobristHash key(0x12345678);
+        const ZobristHash collision(key.Hash ^ (uint64_t(1) << 40));
+        TranspositionTable unused(0);
+        unused.Prefetch(key);
+
+        TranspositionTable table(1024 * 1024);
+        bool hit;
+        auto* entry = table.GetEntry(key, hit);
+        REQUIRE_FALSE(hit);
+        entry->Update(key, CreateMove(a1, a2), 4, BOUND_EXACT, 87, 12);
+        table.Prefetch(collision);
+        table.Prefetch(key);
+        REQUIRE(table.GetEntry(key, hit) == entry);
+        REQUIRE(hit);
+        REQUIRE(entry->GetValue() == 87);
+        REQUIRE(entry->GetStaticEvaluation() == 12);
+        REQUIRE(table.GetEntry(collision, hit) == entry);
+        REQUIRE_FALSE(hit);
+    }
+
     TEST_CASE("Continuation history learns without changing the bonus", "[SearchHistory]")
     {
         Init();
