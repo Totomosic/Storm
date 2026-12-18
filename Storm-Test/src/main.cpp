@@ -11,6 +11,26 @@ namespace Test
 
     using namespace Storm;
 
+    TEST_CASE("Every evaluated king zone is a full on-board 3x3 rectangle", "[Evaluation][KingZone]")
+    {
+        Init();
+        // Build the expected rectangle from file/rank bounds, independently
+        // of the king attack table. This covers both colours and all edges.
+        for (SquareIndex king = a1; king < SQUARE_MAX; ++king)
+        {
+            const int left = std::clamp(int(FileOf(king)) - 1, 0, 5);
+            const int bottom = std::clamp(int(RankOf(king)) - 1, 0, 5);
+            BitBoard expected = ZERO_BB;
+            for (int df = 0; df < 3; ++df)
+                for (int dr = 0; dr < 3; ++dr)
+                    expected |= CreateSquare(File(left + df), Rank(bottom + dr));
+            CAPTURE(int(king));
+            REQUIRE(GetKingAttackZone(king) == expected);
+        }
+        REQUIRE((GetKingAttackZone(b1) & b2));
+        REQUIRE((GetKingAttackZone(g8) & g7));
+    }
+
     TEST_CASE("A transposition prefetch does not replace or create entries", "[Transposition]")
     {
         const ZobristHash key(0x12345678);
@@ -305,10 +325,11 @@ namespace Test
               "k7/8/8/8/8/5p2/5P1P/6K1 w - - 0 1",
               "6k1/5p1p/5P2/8/8/8/8/K7 b - - 0 1",
               75, -15, 14, -48, 0},
+            // The black rook attacks g2, the inward centre of the g1 king zone.
             {"rook_overlap",
               "k7/8/8/8/8/5p2/3r3P/6K1 w - - 0 1",
               "6k1/3R3p/5P2/8/8/8/8/K7 b - - 0 1",
-              -36, -15, 14, -48, 0},
+              -41, -15, 14, -48, 0},
             {"vacated_xray",
               "k7/8/8/8/8/7p/1r3K2/8 w - - 0 1",
               "8/1R3k2/7P/8/8/8/8/K7 b - - 0 1",

@@ -145,6 +145,7 @@ namespace Storm
     };
 
     void InitEvaluation();
+    BitBoard GetKingAttackZone(SquareIndex kingSquare);
 
     EvaluationResult EvaluateDetailed(const Position& position);
     ValueType Evaluate(const Position& position);

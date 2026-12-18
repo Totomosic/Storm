@@ -36,14 +36,15 @@ namespace Storm
         InitPassedPawnMasks();
     }
 
-    template<Color C>
-    BitBoard GetKingAttackZone(const Position& position)
+    BitBoard GetKingAttackZone(SquareIndex kingSquare)
     {
-        SquareIndex kingSquare = position.GetKingSquare(C);
         File file = std::clamp(FileOf(kingSquare), FILE_B, FILE_G);
         Rank rank = std::clamp(RankOf(kingSquare), RANK_2, RANK_7);
 
-        return GetAttacks<PIECE_KING>(CreateSquare(file, rank)) | kingSquare;
+        // Shift the whole 3x3 zone onto the board. King attacks exclude their
+        // origin; add the shifted centre, not the original edge square.
+        const SquareIndex centre = CreateSquare(file, rank);
+        return GetAttacks<PIECE_KING>(centre) | centre;
     }
 
     template<Color C>
@@ -554,7 +555,7 @@ namespace Storm
     template<Color C>
     void InitEvaluationData(const Position& position, EvaluationData& data)
     {
-        data.KingAttackZone[C] = GetKingAttackZone<C>(position);
+        data.KingAttackZone[C] = GetKingAttackZone(position.GetKingSquare(C));
         data.AttackerCount[C] = 0;
         data.AttackUnits[C] = 0;
         data.CheckSquares[C] = ZERO_BB;
