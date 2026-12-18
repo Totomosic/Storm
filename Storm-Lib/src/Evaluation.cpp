@@ -569,6 +569,13 @@ namespace Storm
                bool(bishops & dark) != bool(GetSquareBB(corner) & dark);
     }
 
+#if defined(__linux__) && defined(__GLIBC__) && defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__) && \
+  __GNUC__ >= 6 && !defined(__POPCNT__)
+    // The portable x86-64 build otherwise pays for software population counts in every evaluation.
+    // GCC resolves one function at load time; its default clone still works on CPUs without POPCNT.
+    // Flatten the local helpers so their bit counts inherit the selected target as well.
+    __attribute__((target_clones("popcnt", "default"), flatten))
+#endif
     EvaluationResult EvaluateDetailed(const Position& position)
     {
         EvaluationResult result;
