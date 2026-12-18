@@ -52,6 +52,24 @@ This builds a separate `bin/pgo/Storm-Cli`: first an instrumented engine, then e
 2. Run `./bin/Dist-linux-x86_64/Storm-Test/Storm-Test` for the library tests.
 3. Run `python3 Storm-Test/uci_regressions.py ./bin/Dist-linux-x86_64/Storm-Cli/Storm-Cli` to exercise the UCI executable.
 
+### Replaying a game position (optional)
+
+With the Python package `python-chess` available, compare normal move selection
+against specific alternatives on the same game history:
+
+```sh
+python3 Scripts/replay_pgn.py /path/to/Storm-Cli game.pgn --at 30w --candidate g5 --candidate Rd1
+```
+
+`30w` is the position before White's 30th move (`30b` for Black). Supply one
+local PGN; custom starting FENs and repetition history are retained. Candidates
+use SAN. Every search starts a fresh process with one thread and 32 MiB hash
+when supported, using 200 ms per search by default. Use `--movetime MS` to
+change this or `--nodes N` for a fixed-work diagnostic. JSON separates the
+actual best move from the last exact PV, whose score is from White's viewpoint.
+Forced and unrestricted searches explore different trees; a favorable forced
+score does not mean Storm selected that move, or establish a strength gain.
+
 ## Building SWIG:
 On linux, must use the ```config=distshared``` when building.
 1. Install SWIG
