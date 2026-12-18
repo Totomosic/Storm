@@ -73,6 +73,21 @@ namespace Storm
             return {s.AlphaBetaSearch<false>(&t, frame, 2, -31, -30, true), t.Nodes.load()};
         }
 
+        static std::vector<int> ActualMultiPvDepths(Position p, int depth)
+        {
+            Search search;
+            SearchSettings settings;
+            settings.HashBytes = 32 * 1024 * 1024;
+            settings.MultiPv = 3;
+            search.SetSettings(settings);
+            search.SetLogging(false);
+            SearchLimits max;
+            max.Depth = depth;
+            search.SearchBestMove(p, max);
+            const auto& rv = search.m_Threads.front().RootMoves;
+            return {rv[0].SearchedDepth, rv[1].SearchedDepth, rv[2].SearchedDepth};
+        }
+
         static std::pair<ValueType, size_t> SearchWindow(Position position, int depth, ValueType beta)
         {
             Search search;
@@ -179,6 +194,22 @@ namespace Test
         UndoInfo u{};
         quiet.ApplyMove(CreateMove(a1, a2), &u);
         CHECK(quiet.HalfTurnsSinceCaptureOrPush == 100);
+    }
+
+    TEST_CASE("Full MultiPV reports compare lines searched at the same actual depth", "[MultiPvDepth]")
+    {
+        Init();
+        for (const auto* fen : {"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                                "rnbq1rk1/p3bppp/3ppn2/8/Np1NP3/8/PPPQ1PPP/2KR1B1R w - - 0 9"})
+        {
+            CAPTURE(fen);
+            auto p = CreatePositionFromFEN(fen);
+            for (int d : {4, 6, 9})
+            {
+                CAPTURE(d);
+                CHECK(TerminalSearchTestAccess::ActualMultiPvDepths(p, d) == std::vector<int>{d, d, d});
+            }
+        }
     }
 
     TEST_CASE("TT retains the exact stand-pat score even after several promotions", "[ExactStaticTT]")

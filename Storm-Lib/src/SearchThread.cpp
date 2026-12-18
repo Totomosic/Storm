@@ -335,7 +335,7 @@ namespace Storm
             {
                 completedRootMoves = thread->RootMoves;
                 for (int i = 0; i < std::min(multipv, m_Settings.MultiPv); i++)
-                    ReportRootMove(thread->RootMoves[i], i, thread->Depth, thread->RootMoves[i].SelDepth,
+                    ReportRootMove(thread->RootMoves[i], i, thread->RootMoves[i].SearchedDepth, thread->RootMoves[i].SelDepth,
                       false, false, GetTotalNodes(), m_TimeManager.TotalElapsedMs(), m_TranspositionTable.HashFull(),
                       m_EnableLogging, callback);
             }
@@ -376,11 +376,14 @@ namespace Storm
         bool isMainThread = thread->ThreadIndex == 0;
         const bool coherentMultiPv = m_Settings.MultiPv > 1 && thread->RootMoves.size() > 1;
         int depth = thread->Depth;
-        ValueType value = thread->RootMoves[0].PreviousScore;
+        // Each rank is selected from the remaining root moves, so its own
+        // previous score is the useful initial aspiration estimate.
+        const bool secondary = coherentMultiPv && thread->PvIndex > 0;
+        ValueType value = thread->RootMoves[secondary ? thread->PvIndex : 0].PreviousScore;
         ValueType delta = 0;
         ValueType alpha = -VALUE_MATE;
         ValueType beta = VALUE_MATE;
-        if (depth >= AspirationWindowDepth)
+        if (depth >= AspirationWindowDepth && (!secondary || value > -VALUE_MATE))
         {
             delta = InitialAspirationWindow;
             alpha = std::max<ValueType>(value - delta, -VALUE_MATE);
@@ -390,7 +393,9 @@ namespace Storm
         int betaCutoffs = 0;
         while (true)
         {
-            int adjustedDepth = std::max(1, depth - betaCutoffs);
+            // Complete ranked MultiPV cohorts must compare values at the
+            // same actual root depth, including after a fail-high retry.
+            int adjustedDepth = coherentMultiPv ? depth : std::max(1, depth - betaCutoffs);
             stack->ExtensionsLeft = GetSearchExtensionBudget(adjustedDepth);
             value = AlphaBetaSearch<true>(thread, stack, adjustedDepth, alpha, beta, false);
 
@@ -401,6 +406,7 @@ namespace Storm
 
             RootMove& best = thread->RootMoves[thread->PvIndex];
             best.SelDepth = thread->SelDepth;
+            best.SearchedDepth = adjustedDepth;
             if (!coherentMultiPv && isMainThread && ((value > alpha && value < beta) || m_TimeManager.TotalElapsedMs() > 3000) &&
                 thread->PvIndex < m_Settings.MultiPv)
             {
