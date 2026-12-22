@@ -53,6 +53,24 @@ class CoverageTests(unittest.TestCase):
         ds.write_text(ds.read_text()+'\n')
         with self.assertRaises(ValueError):sc.report(self.db,ds,audit)
 
+    def test_cross_source_quarantine_and_historical_snapshot(self):
+        ds=self.d/"ds"; audit=self.d/"audit"
+        for src in ("storm_selfplay","strong_engine"):
+            self.db.execute("INSERT INTO origin VALUES('same',?,?,?)",(src,"run-"+src,"book"))
+        self.db.execute("INSERT INTO origin VALUES('other','strong_engine','A','book')")
+        def write(gid):
+            ds.write_text(json.dumps(dict(game_id=gid,source="strong_engine",opening_group="F",split="test",outcome=.5))+"\n")
+            audit.write_text(json.dumps(dict(accepted=True,dataset_sha256=sc.sha(ds),rows=1,games=1)))
+        write('same')
+        old=sc.report(self.db,ds,audit)
+        self.assertEqual(old['cross_source_content']['published_ids'],1)
+        self.assertEqual(old['by_run']['strong_engine']['(cross-source: ineligible)']['test']['rows'],1)
+        with self.assertRaisesRegex(ValueError,'quarantined cross-source'):
+            sc.report(self.db,ds,audit,strict_cross_source=True)
+        write('other')
+        final=sc.report(self.db,ds,audit,strict_cross_source=True)
+        self.assertEqual(final['cross_source_content'],dict(raw_ids=1,published_ids=0,published_rows=0,strict_final_guard=True))
+
     def test_metadata_must_agree_with_lock(self):
         with self.assertRaisesRegex(ValueError,'approved strong-engine source'):
             sc.source_tags({'source':'strong_engine','test_id':'fake'},{},self.d,{},False)

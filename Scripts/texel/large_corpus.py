@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS setups(k TEXT PRIMARY KEY) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS obs(pos TEXT,g INTEGER,fen TEXT NOT NULL,priority TEXT NOT NULL,
     PRIMARY KEY(pos,g)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS obs_game ON obs(g);
+CREATE TABLE IF NOT EXISTS ambiguous_games(g INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS ambiguous_records(g INTEGER,source TEXT,y REAL,book INTEGER,choice TEXT,input_sha TEXT,PRIMARY KEY(g,source,y,book,choice,input_sha)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS ambiguous_pos(k TEXT PRIMARY KEY) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS prior(info TEXT PRIMARY KEY) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS prior_match(info TEXT PRIMARY KEY) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS excluded_pos(k TEXT PRIMARY KEY) WITHOUT ROWID;
@@ -100,7 +103,7 @@ def seek_replay(task):
         return replay(game, options)
 
 
-def add_game(db, r, seed, counts, source):
+def add_game(db, r, seed, counts, source, input_sha=""):
     counts["read"] += 1
     if isinstance(r, str):
         counts[r] += 1
@@ -112,11 +115,21 @@ def add_game(db, r, seed, counts, source):
     old = db.execute("SELECT id,source,y,book,sample_choice FROM games WHERE gid=?", (gid,)).fetchone()
     if old:
         g, oldsrc, oldy, oldbook, oldchoice = old
-        if (src, y) != (oldsrc, oldy):
+        if y != oldy:
             raise ValueError(f"conflicting source or result for duplicate game {gid}")
         # Conservative duplicate record rule: larger supplied book cut first;
         # break ties independent of arrival or final label, never add extra rows.
-        replace = (-book, choice) < (-oldbook, oldchoice)
+        ambiguous = src != oldsrc or db.execute("SELECT 1 FROM ambiguous_games WHERE g=?", (g,)).fetchone()
+        if ambiguous:
+            # Identical start and legal trajectory, independently played in different
+            # pools. Do not choose a label/source by import order or count it twice.
+            db.execute("INSERT OR IGNORE INTO ambiguous_games VALUES (?)",(g,))
+            db.execute("INSERT OR IGNORE INTO ambiguous_records VALUES (?,?,?,?,?,?)",(g,oldsrc,oldy,oldbook,oldchoice,""))
+            db.execute("INSERT OR IGNORE INTO ambiguous_records VALUES (?,?,?,?,?,?)",(g,src,y,book,choice,input_sha))
+            db.execute("INSERT OR IGNORE INTO ambiguous_pos SELECT pos FROM obs WHERE g=?",(g,))
+            db.executemany("INSERT OR IGNORE INTO ambiguous_pos VALUES (?)", ((pos,) for pos,_ in samples))
+            counts["ambiguous_source_record"] += 1
+        replace = not ambiguous and (-book, choice) < (-oldbook, oldchoice)
         if replace:
             db.execute("DELETE FROM obs WHERE g=?", (g,))
             db.execute("UPDATE games SET book=?,sample_choice=? WHERE id=?", (book, choice, g))
@@ -203,7 +216,7 @@ def import_manifest(db, manifest, batch_size=32, workers=1, report_every=1000):
                             raise ValueError("concurrent import of the same chunk; retry after it finishes")
                         counts = Counter()
                         for r in records:
-                            add_game(db,r,cfg["seed"],counts,source)
+                            add_game(db,r,cfg["seed"],counts,source,sha)
                         db.executemany("INSERT INTO counts VALUES (?,?,?) ON CONFLICT(source,k) DO UPDATE SET n=n+excluded.n",
                                        ((source,k,v) for k,v in counts.items()))
                         db.execute("UPDATE inputs SET offset=?,complete=? WHERE sha=?",(now,int(finished),sha))
@@ -319,6 +332,8 @@ def reconcile(db, seed):
              FROM obs o CROSS JOIN games g ON g.id=o.g CROSS JOIN plan p ON p.g=o.g
              LEFT JOIN blocked b ON b.grp=p.grp
              WHERE NOT EXISTS (SELECT 1 FROM excluded_pos e WHERE e.k=o.pos)
+             AND NOT EXISTS (SELECT 1 FROM ambiguous_games a WHERE a.g=o.g)
+             AND NOT EXISTS (SELECT 1 FROM ambiguous_pos a WHERE a.k=o.pos)
              ORDER BY o.pos"""
     last, win, first_split, crossed, forbidden = None,None,None,False,False
     cross = contaminated = 0
@@ -348,7 +363,9 @@ def reconcile(db, seed):
 def status(db):
     inputs = db.execute("SELECT count(*),COALESCE(sum(complete),0) FROM inputs").fetchone()
     return dict(input_files=inputs[0], completed_inputs=inputs[1],
-                verified_distinct_games=dict(db.execute("SELECT source,count(*) FROM games GROUP BY source")),
+                verified_distinct_games=dict(db.execute("SELECT source,count(*) FROM games WHERE id NOT IN (SELECT g FROM ambiguous_games) GROUP BY source")),
+                quarantined_mixed_source_games=db.execute("SELECT count(*) FROM ambiguous_games").fetchone()[0],
+                quarantined_position_keys=db.execute("SELECT count(*) FROM ambiguous_pos").fetchone()[0],
                 normalized_game_position_observations=db.execute("SELECT count(*) FROM obs").fetchone()[0],
                 note="Observation counts are not globally unique eligible positions; publish to reconcile.")
 

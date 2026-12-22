@@ -119,8 +119,11 @@ class LargeCorpus(unittest.TestCase):
             for i,fen in enumerate(fens[2:],4):
                 put(str(i),gens[i%2],["clean"+str(i)],fen)
             self.db.execute("INSERT INTO excluded_open VALUES ('bridge')")
-        with self.assertRaisesRegex(ValueError,"conflicting source or result"):
-            put("1",gens[1],["a"],fens[2])
+        put("1",gens[1],["a"],fens[0])
+        put("1",gens[0],["a"],fens[0])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM ambiguous_games").fetchone()[0],1)
+        self.assertEqual(self.db.execute("SELECT DISTINCT source FROM ambiguous_records ORDER BY source").fetchall(),sorted((x,) for x in gens))
+        self.db.commit()
         with self.assertRaisesRegex(ValueError,"conflicting source or result"):
             put("1",gens[0],["a"],fens[2],y=0.)
         s = lc.publish(self.db,self.d/"out",target=4,strong_share=.5,no_prior=True)
@@ -130,7 +133,24 @@ class LargeCorpus(unittest.TestCase):
         self.assertEqual(Counter(r["source"] for r in rows),{gens[0]:2,gens[1]:2})
         self.assertFalse({r["game_id"] for r in rows}&{"1","2","3"})
         # Prior-exposed mirror removed even for an otherwise clean game.
-        self.assertGreater(s["excluded_family_position_keys_removed"],0)
+        self.assertEqual(lc.status(self.db)["quarantined_position_keys"],1)
+
+    def test_unblocked_mixed_replay_is_never_selected(self):
+        src1,src2=data.SOURCES
+        b=chess.Board();b.push_uci("e2e4");fen=b.fen()
+        paired=(data.position_key(b),fen)
+        for idx,order in enumerate(((src1,src2),(src2,src1))):
+            db=lc.connect(self.d/f"order{idx}",1,4,12);self.addCleanup(db.close)
+            with db:
+                db.execute("INSERT INTO inputs(sha,source,book,info,complete) VALUES (?,?,?,?,1)",("test",src1,0,"{}"))
+                for source in (*order,*reversed(order)):
+                    lc.add_game(db,("twice",source,.5,4,{"open"},"",[],[paired]),1,Counter(),source,"file-"+source)
+                lc.add_game(db,("other",src1,1.,4,{"open"},"",[],[paired]),1,Counter(),src1)
+            s=lc.publish(db,self.d/f"snap{idx}",no_prior=True)
+            self.assertEqual(s["unique_rows"],0)
+            self.assertEqual(lc.status(db)["quarantined_mixed_source_games"],1)
+            self.assertEqual(lc.status(db)["quarantined_position_keys"],1)
+            self.assertEqual(lc.status(db)["verified_distinct_games"],{src1:1})
 
     def test_match_root_and_family_replayed_not_trusted(self):
         moves = ["e2e4","e7e5","g1f3","b8c6","f1c4","g8f6"]

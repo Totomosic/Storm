@@ -168,9 +168,17 @@ def index(db, manifests, storm_manifests, approved, metadata_dir):
     return {"new_chunks":scanned,"cached_chunks":skipped,"new_raw_games":records}
 
 
-def report(db,dataset,audit,require_storm=False,progress=0):
+def report(db,dataset,audit,require_storm=False,progress=0,strict_cross_source=False):
     audit_obj=json.loads(audit.read_text());check(audit_obj.get("accepted") is True,"unaccepted independent audit")
-    db.executescript("""DROP TABLE IF EXISTS temp.sample; DROP TABLE IF EXISTS temp.tagged;
+    # A target-met publication carries its own digest-bound summary. Protect the
+    # final release even for previously launched clients without the new flag.
+    summary=dataset.parent/"summary.json"
+    if require_storm and summary.exists():
+        meta=json.loads(summary.read_text())
+        if meta.get("target_met") is True:
+            check(meta["dataset_sha256"]==audit_obj["dataset_sha256"],"final summary/audit digest mismatch")
+            strict_cross_source=True
+    db.executescript("""DROP TABLE IF EXISTS temp.sample; DROP TABLE IF EXISTS temp.tagged; DROP TABLE IF EXISTS temp.mixed_src;
     CREATE TEMP TABLE sample(gid TEXT PRIMARY KEY,src TEXT,part TEXT,grp TEXT,y REAL,n INTEGER) WITHOUT ROWID;""")
     h=hashlib.sha256()
     with dataset.open("rb") as f:
@@ -184,12 +192,23 @@ def report(db,dataset,audit,require_storm=False,progress=0):
     check(audit_obj["dataset_sha256"]==h.hexdigest(),"audited dataset SHA256 mismatch")
     check(db.execute("SELECT count(*),sum(n) FROM sample").fetchone()==(audit_obj["games"],audit_obj["rows"]),
           "audited game or row count mismatch")
+    # This index may include additional inputs unavailable when an older snapshot
+    # was published. Preserve old row counts but do not credit ambiguous content
+    # to one experiment. A canonical final corpus must quarantine both origins.
+    db.execute("CREATE TEMP TABLE mixed_src(gid TEXT PRIMARY KEY) WITHOUT ROWID")
+    db.execute("INSERT INTO mixed_src SELECT gid FROM origin GROUP BY gid HAVING min(src)<>max(src)")
+    raw_mixed=db.execute("SELECT count(*) FROM mixed_src").fetchone()[0]
+    mixed_games,mixed_rows=db.execute(
+        "SELECT count(*),coalesce(sum(s.n),0) FROM sample s JOIN mixed_src m ON m.gid=s.gid").fetchone()
+    if strict_cross_source:
+        check(not mixed_games, f"quarantined cross-source content in published data: {mixed_games} games, {mixed_rows} rows")
     # Distinct total, even when the same game is in multiple chunks/runs.
     db.execute("""CREATE TEMP TABLE tagged AS
         SELECT s.*,CASE count(DISTINCT o.run) WHEN 0 THEN '(unmapped)' WHEN 1 THEN min(o.run)
           ELSE '(multiple runs)' END AS run, CASE count(DISTINCT o.book) WHEN 0 THEN '(unmapped)'
           WHEN 1 THEN min(o.book) ELSE '(multiple books)' END AS book
         FROM sample s LEFT JOIN origin o ON o.gid=s.gid AND o.src=s.src GROUP BY s.gid""")
+    db.execute("UPDATE tagged SET run='(cross-source: ineligible)',book='(cross-source: ineligible)' WHERE gid IN (SELECT gid FROM mixed_src)")
     missing=dict(db.execute("SELECT src,count(*) FROM tagged WHERE run='(unmapped)' GROUP BY src"))
     check(not missing.get("strong_engine"),f"unmapped approved-source games: {missing}")
     if require_storm:check(not missing.get("storm_selfplay"),f"unmapped local Storm games: {missing}")
@@ -211,7 +230,8 @@ def report(db,dataset,audit,require_storm=False,progress=0):
         for (s,r,p),v in sorted(groups.items()):partitions.setdefault(s,{}).setdefault(r,{})[p]=v
         result['by_'+dim]=partitions
     return dict(dataset_sha256=h.hexdigest(),rows=audit_obj["rows"],games=audit_obj["games"],
-        unmapped_games=missing,**result, interpretation="Coverage only; no relabelling, predictions, selection, or "
+        unmapped_games=missing,cross_source_content=dict(raw_ids=raw_mixed,published_ids=mixed_games,
+        published_rows=mixed_rows,strict_final_guard=strict_cross_source),**result, interpretation="Coverage only; no relabelling, predictions, selection, or "
         "split changes. Known FEN root groups need not identify independent opening families. Run/book holdouts must "
         "be declared before using them to fit, tune, or select. Storm historical book tags are exact input hashes.")
 
@@ -225,6 +245,7 @@ def main():
     i.add_argument("--storm-registry",type=Path,help="verified local self-play producer registry (append-only shard manifests)")
     i.add_argument("--lock",type=Path,action="append",default=[]);i.add_argument("--metadata-dir",type=Path)
     r=sub.add_parser("report");r.add_argument("--dataset",type=Path,required=True);r.add_argument("--audit",type=Path,required=True)
+    r.add_argument("--strict-cross-source",action="store_true",help="Final corpus: fail if any published game has both raw source identities. Historical reports instead mark it ineligible.")
     r.add_argument("--out",type=Path,required=True);r.add_argument("--require-storm",action="store_true")
     r.add_argument("--progress",type=int,default=0)
     a=p.parse_args()
@@ -234,7 +255,7 @@ def main():
             local=a.storm_manifest+(local_registry(a.storm_registry) if a.storm_registry else [])
             out=index(db,a.manifest,local,locks(a.lock),a.metadata_dir)
         else:
-            out=report(db,a.dataset,a.audit,a.require_storm,a.progress)
+            out=report(db,a.dataset,a.audit,a.require_storm,a.progress,a.strict_cross_source)
             with a.out.open('x') as f:json.dump(out,f,indent=2,sort_keys=True);f.write('\n')
             out={k:v for k,v in out.items() if k not in ('by_run','by_book')}
         print(json.dumps(out))

@@ -119,3 +119,16 @@ python "$D/play_suite.py" --baseline ./untuned-storm --candidate ./candidate-sto
 Use three distinct, permitted Linux CPU IDs for your host. Each time control runs one sequential series (100, 500 or 1000 ms per move) on its own CPU, with one search thread and both colours played at every opening. Fresh processes and identical hash settings avoid state leaking between games. For 24 roots, the suite produces 48 games per time control, 144 total. It replays each saved PGN and checks the colour assignment, root, UCI budget, terminal reason/claim, move limit and result. Unfinished games from a ply cap do not score half a point. Rerunning the identical command verifies and reuses completed games; changing binaries, roots, controls, CPU map or harness rejects the old run. A stop file can pause between games. Group all six games per opening when summarizing uncertainty across controls; three controls at one opening are not three independent opening draws.
 
 Report per-control scores/caps and paired intervals, even if they conflict. In-game NPS is unavailable for timed searches when the engine doesn't send a complete node count at bestmove. Use the separate same-root, fixed-node timing benchmark (`bench.py`, e.g. 250,000 nodes/root, two counterbalanced passes) rather than dividing a partial node count by move time. Keep the paired game result separate from that throughput measurement. Positive speed or a short match alone does not establish an Elo gain.
+
+### Ambiguous game provenance
+
+Exact game identity uses the normalized starting position and the full UCI move
+sequence, not an engine name. Two independent engine pools can play the same
+game (for example, a forced short repetition). If both sources replay to the same
+verified result, the scalable importer quarantines the game for both pools and
+excludes its ambiguous sampled position keys, including mirrors, globally. It
+retains the source records and opening links for audit. It does not pick the
+first source or count the game twice. An inconsistent result for identical play
+still stops ingestion for diagnosis. Final source coverage independently checks
+the raw PGN index against released game IDs (`report --strict-cross-source`).
+Historical snapshots can instead report overlaps explicitly without re-attribution.
