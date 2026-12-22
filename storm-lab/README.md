@@ -35,7 +35,7 @@ Example request body:
 ```json
 {"candidate":"48213ea5","suite":"standard","times_ms":[100,500,1000],"pairs":4,"seed":42,"max_plies":240}
 ```
-Python CLI (stdlib only, no third-party libraries):
+Python CLI (stdlib only, no third-party libraries; also installed at `/opt/storm-lab/tools/stormlab.py` on the VM). An HTTP `.ts.net` hostname is accepted only when its resolved addresses are exclusively Tailscale IPs, and the client pins the connection to a validated address while preserving the HTTP Host header:
 ```sh
 export STORM_LAB_URL=https://host/storm-lab/
 export STORM_LAB_TOKEN_FILE=/path/to/your/private-token

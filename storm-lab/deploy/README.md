@@ -17,7 +17,7 @@ commits from before the current classical source layout may fail cleanly.
 4. Unpack, review deploy/install.sh, then sudo bash deploy/install.sh.
    This provisions only /opt/storm-lab, /var/lib/storm-lab, /etc/storm-lab,
    the dedicated service account and unit. It enables the systemd service,
-   binds localhost:8788, and creates a private API bearer credential on first
+   binds localhost:8788, installs the agent CLI at /opt/storm-lab/tools/stormlab.py, and creates a private API bearer credential on first
    installation (or retains the existing one).
 5. Inspect sudo systemctl status storm-lab and sudo journalctl -u storm-lab.
    Read the credential only when necessary via sudo cat /etc/storm-lab/token.

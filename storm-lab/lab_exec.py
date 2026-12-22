@@ -77,6 +77,14 @@ def main(spec):
     for name in paths:
         if os.path.islink(name):a+=['--symlink',os.readlink(name),name]
         elif os.path.exists(name):a+=['--ro-bind',name,name]
+    # Oracle/RHEL binutils may resolve /usr/bin/ld through /etc/alternatives/ld.
+    # Re-create just that trusted toolchain symlink; never expose /etc wholesale.
+    linker_alt='/etc/alternatives/ld'
+    if compile_job and os.path.islink(linker_alt):
+        linker=os.path.realpath(linker_alt)
+        if not linker.startswith('/usr/bin/') or not os.path.isfile(linker):
+            raise RuntimeError('unsupported linker alternative: expected a system /usr/bin linker')
+        a+=['--dir','/etc/alternatives','--symlink',linker,linker_alt]
     if os.path.isfile('/etc/ld.so.cache'):a+=['--ro-bind','/etc/ld.so.cache','/etc/ld.so.cache']
     for k,flag in [('ro','--ro-bind'),('rw','--bind')]:
         for src,dst in spec[k]:a += [flag,src,dst]

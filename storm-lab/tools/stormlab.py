@@ -1,6 +1,28 @@
 #!/usr/bin/env python3
 """Thin, dependency-free agent client for the authenticated Storm Lab API."""
-import argparse,json,os,pathlib,re,sys,time,urllib.error,urllib.parse,urllib.request
+import argparse,ipaddress,json,os,pathlib,re,socket,sys,time,urllib.error,urllib.parse,urllib.request
+def service_url(url):
+ """Pin an HTTP tailnet hostname to a verified Tailscale address, retaining Host."""
+ u=urllib.parse.urlsplit(url)
+ if u.scheme not in ('http','https') or not u.hostname or u.username or u.password or u.query or u.fragment:
+  raise ValueError('Invalid service URL.')
+ if u.scheme=='https' or u.hostname in ('127.0.0.1','localhost','::1'):
+  return url,None
+ nets=(ipaddress.ip_network('100.64.0.0/10'),ipaddress.ip_network('fd7a:115c:a1e0::/48'))
+ def is_tail(ip):return any(ip in net for net in nets)
+ try:ip=ipaddress.ip_address(u.hostname)
+ except ValueError:ip=None
+ if ip is not None:
+  if not is_tail(ip):raise ValueError('Use HTTPS outside localhost/Tailscale.')
+  return url,None
+ if not u.hostname.endswith('.ts.net'):raise ValueError('Use HTTPS outside localhost/Tailscale.')
+ addrs={ipaddress.ip_address(a[4][0]) for a in socket.getaddrinfo(u.hostname,u.port or 80,type=socket.SOCK_STREAM)}
+ if not addrs or not all(is_tail(a) for a in addrs):raise ValueError('Tailscale hostname did not resolve exclusively to tailnet addresses.')
+ ip=sorted(addrs,key=lambda a:(a.version,int(a)))[0]
+ netloc=str(ip) if ip.version==4 else '['+str(ip)+']'
+ if u.port:netloc+=':'+str(u.port)
+ return urllib.parse.urlunsplit((u.scheme,netloc,u.path,'','')),u.netloc
+
 def main():
  a=argparse.ArgumentParser(description=__doc__)
  a.add_argument('--url',default=os.environ.get('STORM_LAB_URL','http://127.0.0.1:8788/'))
@@ -15,19 +37,14 @@ def main():
  c=a.parse_args()
  class Strict(urllib.request.HTTPRedirectHandler):
   def redirect_request(self,*a):raise ValueError('Refusing redirect carrying a credential; use the canonical URL.')
- opener=urllib.request.build_opener(Strict)
- u=urllib.parse.urlsplit(c.url)
- if u.scheme not in ('http','https') or u.username or u.password or u.query or u.fragment:raise ValueError('Invalid service URL.')
- if u.scheme=='http' and u.hostname not in ('127.0.0.1','localhost','::1'):
-  import ipaddress
-  try:ok=ipaddress.ip_address(u.hostname) in ipaddress.ip_network('100.64.0.0/10')
-  except ValueError:ok=False
-  if not ok:raise ValueError('Use HTTPS outside localhost/Tailscale.')
+ opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),Strict)
+ base_url,host_header=service_url(c.url)
  token=pathlib.Path(c.token_file).read_text().strip()
  def request(path,body=None,raw=False):
   h={'Authorization':'Bearer '+token}
+  if host_header:h['Host']=host_header
   if body is not None:h['Content-Type']='application/json'
-  req=urllib.request.Request(c.url.rstrip('/')+'/api/v1/'+path,headers=h,data=None if body is None else json.dumps(body).encode())
+  req=urllib.request.Request(base_url.rstrip('/')+'/api/v1/'+path,headers=h,data=None if body is None else json.dumps(body).encode())
   with opener.open(req,timeout=30) as resp:b=resp.read()
   return b if raw else json.loads(b)
  show=lambda v:print(json.dumps(v,indent=2,ensure_ascii=False),flush=True)

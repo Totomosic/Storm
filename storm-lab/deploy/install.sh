@@ -37,6 +37,8 @@ for d in static vendor deploy/spdlog; do
   chown -R root:root "/opt/storm-lab/$d"
   chmod -R go-w "/opt/storm-lab/$d"
 done
+install -d -m 0755 /opt/storm-lab/tools
+install -m 0755 "$src/tools/stormlab.py" /opt/storm-lab/tools/stormlab.py
 install -m 0644 "$src/deploy/storm-lab.service" /etc/systemd/system/storm-lab.service
 systemctl daemon-reload
 systemctl enable --now storm-lab.service
