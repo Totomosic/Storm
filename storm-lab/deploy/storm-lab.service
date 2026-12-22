@@ -1,0 +1,44 @@
+[Unit]
+Description=Storm Lab engine benchmark service
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=storm-lab
+Group=storm-lab
+WorkingDirectory=/opt/storm-lab
+Environment=STORM_LAB_DATA=/var/lib/storm-lab
+Environment=STORM_LAB_TOKEN_FILE=/etc/storm-lab/token
+Environment=STORM_LAB_BIND=127.0.0.1
+Environment=STORM_LAB_PORT=8788
+EnvironmentFile=-/etc/storm-lab/environment
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /opt/storm-lab/server.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+KillMode=control-group
+UMask=0077
+Nice=10
+CPUWeight=20
+MemoryMax=1300M
+TasksMax=45
+LimitNOFILE=1024
+LimitCORE=0
+LimitFSIZE=134217728
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/storm-lab
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# The sandbox needs mount/user namespaces. Avoid RestrictNamespaces or
+# general syscall deny list without verifying bubblewrap on the real host.
+
+[Install]
+WantedBy=multi-user.target

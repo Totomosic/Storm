@@ -1,0 +1,270 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Storm Lab",
+    "version": "1.0.0",
+    "description": "Authenticated, single-worker Storm commit comparisons. Prefix paths with the installation base (e.g. /storm-lab)."
+  },
+  "servers": [
+    {
+      "url": "./"
+    }
+  ],
+  "security": [
+    {
+      "bearer": []
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "JobRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "candidate"
+        ],
+        "properties": {
+          "candidate": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{7,40}$",
+            "description": "Unambiguous commit prefix reachable from an ordinary trusted origin branch."
+          },
+          "suite": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "imbalanced"
+            ],
+            "default": "standard"
+          },
+          "times_ms": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 1000
+            },
+            "default": [
+              100,
+              500,
+              1000
+            ]
+          },
+          "pairs": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32,
+            "default": 4
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647,
+            "default": 42
+          },
+          "max_plies": {
+            "type": "integer",
+            "minimum": 40,
+            "maximum": 400,
+            "default": 240
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/api/v1/jobs": {
+      "get": {
+        "operationId": "listJobs",
+        "summary": "List newest-first jobs",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Missing or invalid bearer credential"
+          },
+          "default": {
+            "description": "JSON error object with error message"
+          }
+        }
+      },
+      "post": {
+        "operationId": "submitJob",
+        "summary": "Queue candidate versus latest origin/codex",
+        "responses": {
+          "201": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Missing or invalid bearer credential"
+          },
+          "default": {
+            "description": "JSON error object with error message"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{id}": {
+      "get": {
+        "operationId": "getJob",
+        "summary": "Get status, resolved builds, progress, results and artifact names",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Missing or invalid bearer credential"
+          },
+          "default": {
+            "description": "JSON error object with error message"
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/jobs/{id}/cancel": {
+      "post": {
+        "operationId": "cancelJob",
+        "summary": "Cancel queued or active job; preserves completed partial data",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Missing or invalid bearer credential"
+          },
+          "default": {
+            "description": "JSON error object with error message"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "maxProperties": 0
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/jobs/{id}/artifacts/{name}": {
+      "get": {
+        "operationId": "downloadArtifact",
+        "summary": "Download one recorded artifact",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Missing or invalid bearer credential"
+          },
+          "default": {
+            "description": "JSON error object with error message"
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "matches.pgn",
+                "results.json",
+                "build.log"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/suites": {
+      "get": {
+        "operationId": "listSuites",
+        "summary": "List available suites, max pairs and immutable book hashes",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Missing or invalid bearer credential"
+          },
+          "default": {
+            "description": "JSON error object with error message"
+          }
+        }
+      }
+    },
+    "/api/v1/schema": {
+      "get": {
+        "operationId": "getSchema",
+        "summary": "Read API specification",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Missing or invalid bearer credential"
+          },
+          "default": {
+            "description": "JSON error object with error message"
+          }
+        }
+      }
+    }
+  }
+}

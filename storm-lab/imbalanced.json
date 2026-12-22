@@ -1,0 +1,808 @@
+{
+  "id": "imbalanced",
+  "schemaVersion": 1,
+  "suiteVersion": 1,
+  "name": "Imbalanced openings",
+  "seed": 20261222,
+  "description": "Twenty curated opening roots with strategic asymmetry rather than a forced material advantage. A separate stress suite, not pooled with the standard opening book.",
+  "pairing": "Play the identical move list twice, swapping which engine is White. Pair first, shuffle pairs by seed; never mirror FEN.",
+  "validation": {
+    "referenceEngine": "Stockfish 19",
+    "threads": 1,
+    "hashMiB": 32,
+    "nodeLimitPerPosition": 400000,
+    "scorePerspective": "White",
+    "maxAbsCpAtScreen": 90,
+    "freshProcessPerPosition": true,
+    "note": "The finite-node reference is a screening estimate, not proof of equality or a tuning target."
+  },
+  "positions": [
+    {
+      "id": "berlin-wall",
+      "name": "Ruy Lopez · Berlin endgame",
+      "tags": [
+        "endgame",
+        "bishop-pair",
+        "doubled-pawns"
+      ],
+      "notes": "Black gives up castling and accepts doubled c-pawns in return for the bishops. White retains a kingside majority.",
+      "moves": [
+        "e2e4",
+        "e7e5",
+        "g1f3",
+        "b8c6",
+        "f1b5",
+        "g8f6",
+        "e1g1",
+        "f6e4",
+        "d2d4",
+        "e4d6",
+        "b5c6",
+        "d7c6",
+        "d4e5",
+        "d6f5",
+        "d1d8",
+        "e8d8"
+      ],
+      "fen": "r1bk1b1r/ppp2ppp/2p5/4Pn2/8/5N2/PPP2PPP/RNB2RK1 w - - 0 9",
+      "san": "e4 e5 Nf3 Nc6 Bb5 Nf6 O-O Nxe4 d4 Nd6 Bxc6 dxc6 dxe5 Nf5 Qxd8+ Kxd8",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400229,
+        "depth": 19,
+        "scoreCpWhite": 18
+      }
+    },
+    {
+      "id": "marshall",
+      "name": "Ruy Lopez · Marshall Attack",
+      "tags": [
+        "pawn-gambit",
+        "initiative",
+        "king-attack"
+      ],
+      "notes": "Black is a pawn down but has opened the centre and can swing pieces toward White's king.",
+      "moves": [
+        "e2e4",
+        "e7e5",
+        "g1f3",
+        "b8c6",
+        "f1b5",
+        "a7a6",
+        "b5a4",
+        "g8f6",
+        "e1g1",
+        "f8e7",
+        "f1e1",
+        "b7b5",
+        "a4b3",
+        "e8g8",
+        "c2c3",
+        "d7d5",
+        "e4d5",
+        "f6d5",
+        "f3e5",
+        "c6e5",
+        "e1e5",
+        "c7c6"
+      ],
+      "fen": "r1bq1rk1/4bppp/p1p5/1p1nR3/8/1BP5/PP1P1PPP/RNBQ2K1 w - - 0 12",
+      "san": "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 O-O c3 d5 exd5 Nxd5 Nxe5 Nxe5 Rxe5 c6",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400329,
+        "depth": 18,
+        "scoreCpWhite": 38
+      }
+    },
+    {
+      "id": "evans",
+      "name": "Italian · Evans Gambit",
+      "tags": [
+        "pawn-gambit",
+        "development",
+        "open-centre"
+      ],
+      "notes": "White invests the b-pawn for central space and rapid development; Black's king is still in the centre.",
+      "moves": [
+        "e2e4",
+        "e7e5",
+        "g1f3",
+        "b8c6",
+        "f1c4",
+        "f8c5",
+        "b2b4",
+        "c5b4",
+        "c2c3",
+        "b4a5",
+        "d2d4",
+        "e5d4",
+        "e1g1"
+      ],
+      "fen": "r1bqk1nr/pppp1ppp/2n5/b7/2BpP3/2P2N2/P4PPP/RNBQ1RK1 b kq - 1 7",
+      "san": "e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5 d4 exd4 O-O",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400141,
+        "depth": 19,
+        "scoreCpWhite": -24
+      }
+    },
+    {
+      "id": "vienna",
+      "name": "Vienna · Frankenstein–Dracula",
+      "tags": [
+        "stranded-knight",
+        "material-imbalance",
+        "exposed-queen"
+      ],
+      "notes": "White’s knight has taken the a8-rook but may never escape. Black has a lead in development and can chase the exposed white queen.",
+      "moves": [
+        "e2e4",
+        "e7e5",
+        "b1c3",
+        "g8f6",
+        "f1c4",
+        "f6e4",
+        "d1h5",
+        "e4d6",
+        "c4b3",
+        "b8c6",
+        "c3b5",
+        "g7g6",
+        "h5f3",
+        "f7f5",
+        "f3d5",
+        "d8e7",
+        "b5c7",
+        "e8d8",
+        "c7a8",
+        "b7b6"
+      ],
+      "fen": "N1bk1b1r/p2pq2p/1pnn2p1/3Qpp2/8/1B6/PPPP1PPP/R1B1K1NR w KQ - 0 11",
+      "san": "e4 e5 Nc3 Nf6 Bc4 Nxe4 Qh5 Nd6 Bb3 Nc6 Nb5 g6 Qf3 f5 Qd5 Qe7 Nxc7+ Kd8 Nxa8 b6",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400184,
+        "depth": 15,
+        "scoreCpWhite": 60
+      }
+    },
+    {
+      "id": "kings-gambit",
+      "name": "King's Gambit · Kieseritzky",
+      "tags": [
+        "pawn-gambit",
+        "king-safety",
+        "knight-outpost"
+      ],
+      "notes": "White has recovered the f4 pawn and threatens with the e5 knight, but the white king is still in the centre and Black's advanced g4 pawn cramps it.",
+      "moves": [
+        "e2e4",
+        "e7e5",
+        "f2f4",
+        "e5f4",
+        "g1f3",
+        "g7g5",
+        "h2h4",
+        "g5g4",
+        "f3e5",
+        "g8f6",
+        "f1c4",
+        "d7d5",
+        "e4d5",
+        "f8d6",
+        "d2d4",
+        "e8g8",
+        "c1f4"
+      ],
+      "fen": "rnbq1rk1/ppp2p1p/3b1n2/3PN3/2BP1BpP/8/PPP3P1/RN1QK2R b KQ - 0 9",
+      "san": "e4 e5 f4 exf4 Nf3 g5 h4 g4 Ne5 Nf6 Bc4 d5 exd5 Bd6 d4 O-O Bxf4",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400287,
+        "depth": 19,
+        "scoreCpWhite": -88
+      }
+    },
+    {
+      "id": "najdorf-poison",
+      "name": "Sicilian Najdorf · Poisoned Pawn",
+      "tags": [
+        "pawn-gambit",
+        "exposed-queen",
+        "development"
+      ],
+      "notes": "The black queen takes b2 before either king has castled; White must justify the missing pawn with time.",
+      "moves": [
+        "e2e4",
+        "c7c5",
+        "g1f3",
+        "d7d6",
+        "d2d4",
+        "c5d4",
+        "f3d4",
+        "g8f6",
+        "b1c3",
+        "a7a6",
+        "c1g5",
+        "e7e6",
+        "f2f4",
+        "d8b6",
+        "d1d2",
+        "b6b2",
+        "a1b1",
+        "b2a3"
+      ],
+      "fen": "rnb1kb1r/1p3ppp/p2ppn2/6B1/3NPP2/q1N5/P1PQ2PP/1R2KB1R w Kkq - 2 10",
+      "san": "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Bg5 e6 f4 Qb6 Qd2 Qxb2 Rb1 Qa3",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400234,
+        "depth": 19,
+        "scoreCpWhite": 12
+      }
+    },
+    {
+      "id": "sveshnikov",
+      "name": "Sicilian · Sveshnikov d5 outpost",
+      "tags": [
+        "outpost",
+        "bishop-pair",
+        "doubled-pawns"
+      ],
+      "notes": "White owns the d5 outpost, while Black has two bishops, doubled f-pawns and room to push in the centre.",
+      "moves": [
+        "e2e4",
+        "c7c5",
+        "g1f3",
+        "b8c6",
+        "d2d4",
+        "c5d4",
+        "f3d4",
+        "g8f6",
+        "b1c3",
+        "e7e5",
+        "d4b5",
+        "d7d6",
+        "c1g5",
+        "a7a6",
+        "b5a3",
+        "b7b5",
+        "g5f6",
+        "g7f6",
+        "c3d5"
+      ],
+      "fen": "r1bqkb1r/5p1p/p1np1p2/1p1Np3/4P3/N7/PPP2PPP/R2QKB1R b KQkq - 1 10",
+      "san": "e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 e5 Ndb5 d6 Bg5 a6 Na3 b5 Bxf6 gxf6 Nd5",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400077,
+        "depth": 17,
+        "scoreCpWhite": 29
+      }
+    },
+    {
+      "id": "dragon-solits",
+      "name": "Sicilian Dragon · Soltis Variation",
+      "tags": [
+        "opposite-castling",
+        "pawn-storm",
+        "defensive-blockade"
+      ],
+      "notes": "White has castled long and pushed h4. Black blocks it with ...h5 and looks for counterplay on the c-file.",
+      "moves": [
+        "e2e4",
+        "c7c5",
+        "g1f3",
+        "d7d6",
+        "d2d4",
+        "c5d4",
+        "f3d4",
+        "g8f6",
+        "b1c3",
+        "g7g6",
+        "c1e3",
+        "f8g7",
+        "f2f3",
+        "e8g8",
+        "d1d2",
+        "b8c6",
+        "f1c4",
+        "c8d7",
+        "e1c1",
+        "a8c8",
+        "c4b3",
+        "c6e5",
+        "h2h4",
+        "h7h5"
+      ],
+      "fen": "2rq1rk1/pp1bppb1/3p1np1/4n2p/3NP2P/1BN1BP2/PPPQ2P1/2KR3R w - - 0 13",
+      "san": "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6 Be3 Bg7 f3 O-O Qd2 Nc6 Bc4 Bd7 O-O-O Rc8 Bb3 Ne5 h4 h5",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400045,
+        "depth": 17,
+        "scoreCpWhite": 33
+      }
+    },
+    {
+      "id": "maroczy",
+      "name": "Accelerated Dragon · Maróczy Bind",
+      "tags": [
+        "bind",
+        "space",
+        "breaks"
+      ],
+      "notes": "White's c4/e4 bind denies ...d5. Black has flexible pieces but must prepare a freeing break.",
+      "moves": [
+        "e2e4",
+        "c7c5",
+        "g1f3",
+        "b8c6",
+        "d2d4",
+        "c5d4",
+        "f3d4",
+        "g7g6",
+        "c2c4",
+        "f8g7",
+        "c1e3",
+        "g8f6",
+        "b1c3",
+        "e8g8",
+        "f1e2",
+        "d7d6",
+        "e1g1"
+      ],
+      "fen": "r1bq1rk1/pp2ppbp/2np1np1/8/2PNP3/2N1B3/PP2BPPP/R2Q1RK1 b - - 1 9",
+      "san": "e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 g6 c4 Bg7 Be3 Nf6 Nc3 O-O Be2 d6 O-O",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400180,
+        "depth": 20,
+        "scoreCpWhite": 61
+      }
+    },
+    {
+      "id": "french-winawer",
+      "name": "French Winawer · Poisoned Pawn",
+      "tags": [
+        "opposite-wings",
+        "doubled-pawns",
+        "material-imbalance"
+      ],
+      "notes": "White scoops up the kingside pawns while Black attacks the doubled c-pawns and uncastled king.",
+      "moves": [
+        "e2e4",
+        "e7e6",
+        "d2d4",
+        "d7d5",
+        "b1c3",
+        "f8b4",
+        "e4e5",
+        "c7c5",
+        "a2a3",
+        "b4c3",
+        "b2c3",
+        "g8e7",
+        "d1g4",
+        "d8c7",
+        "g4g7",
+        "h8g8",
+        "g7h7",
+        "c5d4"
+      ],
+      "fen": "rnb1k1r1/ppq1np1Q/4p3/3pP3/3p4/P1P5/2P2PPP/R1B1KBNR w KQq - 0 10",
+      "san": "e4 e6 d4 d5 Nc3 Bb4 e5 c5 a3 Bxc3+ bxc3 Ne7 Qg4 Qc7 Qxg7 Rg8 Qxh7 cxd4",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400210,
+        "depth": 20,
+        "scoreCpWhite": 55
+      }
+    },
+    {
+      "id": "french-isolated",
+      "name": "French · Isolani in the Exchange",
+      "tags": [
+        "isolated-queen-pawn",
+        "open-files",
+        "piece-activity"
+      ],
+      "notes": "Exchanges leave White an isolated d4-pawn: active piece squares now, a possible endgame weakness later.",
+      "moves": [
+        "e2e4",
+        "e7e6",
+        "d2d4",
+        "d7d5",
+        "e4d5",
+        "e6d5",
+        "c2c4",
+        "g8f6",
+        "b1c3",
+        "f8b4",
+        "f1d3",
+        "e8g8",
+        "g1e2",
+        "d5c4",
+        "d3c4"
+      ],
+      "fen": "rnbq1rk1/ppp2ppp/5n2/8/1bBP4/2N5/PP2NPPP/R1BQK2R b KQ - 0 8",
+      "san": "e4 e6 d4 d5 exd5 exd5 c4 Nf6 Nc3 Bb4 Bd3 O-O Nge2 dxc4 Bxc4",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400063,
+        "depth": 21,
+        "scoreCpWhite": -11
+      }
+    },
+    {
+      "id": "grunfeld",
+      "name": "Grünfeld · Exchange centre",
+      "tags": [
+        "mobile-centre",
+        "pawn-breaks",
+        "long-diagonal"
+      ],
+      "notes": "White has a mobile pawn centre; Black uses the long diagonal and ...c5 to undermine it.",
+      "moves": [
+        "d2d4",
+        "g8f6",
+        "c2c4",
+        "g7g6",
+        "b1c3",
+        "d7d5",
+        "c4d5",
+        "f6d5",
+        "e2e4",
+        "d5c3",
+        "b2c3",
+        "f8g7",
+        "g1f3",
+        "c7c5",
+        "c1e3"
+      ],
+      "fen": "rnbqk2r/pp2ppbp/6p1/2p5/3PP3/2P1BN2/P4PPP/R2QKB1R b KQkq - 1 8",
+      "san": "d4 Nf6 c4 g6 Nc3 d5 cxd5 Nxd5 e4 Nxc3 bxc3 Bg7 Nf3 c5 Be3",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400250,
+        "depth": 20,
+        "scoreCpWhite": 25
+      }
+    },
+    {
+      "id": "kid-mar",
+      "name": "King's Indian · Mar del Plata",
+      "tags": [
+        "closed-centre",
+        "opposite-wings",
+        "space"
+      ],
+      "notes": "The locked centre points the armies in different directions: White expands on the queenside, Black pushes the f-pawn.",
+      "moves": [
+        "d2d4",
+        "g8f6",
+        "c2c4",
+        "g7g6",
+        "b1c3",
+        "f8g7",
+        "e2e4",
+        "d7d6",
+        "g1f3",
+        "e8g8",
+        "f1e2",
+        "e7e5",
+        "e1g1",
+        "b8c6",
+        "d4d5",
+        "c6e7",
+        "f3e1",
+        "f6d7",
+        "c1e3",
+        "f7f5"
+      ],
+      "fen": "r1bq1rk1/pppnn1bp/3p2p1/3Ppp2/2P1P3/2N1B3/PP2BPPP/R2QNRK1 w - - 0 11",
+      "san": "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 O-O Nc6 d5 Ne7 Ne1 Nd7 Be3 f5",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400037,
+        "depth": 19,
+        "scoreCpWhite": 78
+      }
+    },
+    {
+      "id": "benko",
+      "name": "Benko Gambit · open queenside files",
+      "tags": [
+        "pawn-gambit",
+        "queenside-pressure",
+        "open-files"
+      ],
+      "notes": "Black trades off White’s f1 bishop and takes away castling rights. The open a- and b-files offer enduring compensation for the pawn.",
+      "moves": [
+        "d2d4",
+        "g8f6",
+        "c2c4",
+        "c7c5",
+        "d4d5",
+        "b7b5",
+        "c4b5",
+        "a7a6",
+        "b5a6",
+        "c8a6",
+        "b1c3",
+        "d7d6",
+        "e2e4",
+        "a6f1",
+        "e1f1"
+      ],
+      "fen": "rn1qkb1r/4pppp/3p1n2/2pP4/4P3/2N5/PP3PPP/R1BQ1KNR b kq - 0 8",
+      "san": "d4 Nf6 c4 c5 d5 b5 cxb5 a6 bxa6 Bxa6 Nc3 d6 e4 Bxf1 Kxf1",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400391,
+        "depth": 22,
+        "scoreCpWhite": 83
+      }
+    },
+    {
+      "id": "catalan",
+      "name": "Open Catalan · extra pawn versus long diagonal",
+      "tags": [
+        "pawn-gambit",
+        "long-diagonal",
+        "queenside-pressure"
+      ],
+      "notes": "Black holds the c4-pawn with ...b5; White attacks that pawn chain with the g2-bishop behind it.",
+      "moves": [
+        "d2d4",
+        "g8f6",
+        "c2c4",
+        "e7e6",
+        "g2g3",
+        "d7d5",
+        "f1g2",
+        "d5c4",
+        "g1f3",
+        "a7a6",
+        "e1g1",
+        "b7b5",
+        "a2a4",
+        "c8b7"
+      ],
+      "fen": "rn1qkb1r/1bp2ppp/p3pn2/1p6/P1pP4/5NP1/1P2PPBP/RNBQ1RK1 w kq - 1 8",
+      "san": "d4 Nf6 c4 e6 g3 d5 Bg2 dxc4 Nf3 a6 O-O b5 a4 Bb7",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400365,
+        "depth": 21,
+        "scoreCpWhite": -31
+      }
+    },
+    {
+      "id": "botvinnik",
+      "name": "Semi-Slav · Botvinnik",
+      "tags": [
+        "piece-sacrifice",
+        "central-pawn-mass",
+        "king-safety"
+      ],
+      "notes": "White has given up a knight for a central pawn mass and open lines while Black still has to secure the king.",
+      "moves": [
+        "d2d4",
+        "d7d5",
+        "c2c4",
+        "c7c6",
+        "g1f3",
+        "g8f6",
+        "b1c3",
+        "e7e6",
+        "c1g5",
+        "d5c4",
+        "e2e4",
+        "b7b5",
+        "e4e5",
+        "h7h6",
+        "g5h4",
+        "g7g5",
+        "f3g5",
+        "h6g5",
+        "h4g5",
+        "b8d7"
+      ],
+      "fen": "r1bqkb1r/p2n1p2/2p1pn2/1p2P1B1/2pP4/2N5/PP3PPP/R2QKB1R w KQkq - 1 11",
+      "san": "d4 d5 c4 c6 Nf3 Nf6 Nc3 e6 Bg5 dxc4 e4 b5 e5 h6 Bh4 g5 Nxg5 hxg5 Bxg5 Nbd7",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400015,
+        "depth": 18,
+        "scoreCpWhite": 75
+      }
+    },
+    {
+      "id": "qgd-hanging",
+      "name": "Queen's Gambit · Tartakower hanging pawns",
+      "tags": [
+        "hanging-pawns",
+        "open-files",
+        "central-break"
+      ],
+      "notes": "Black's c5/d5 pair can advance together, but if one pawn moves prematurely the other may become a target.",
+      "moves": [
+        "d2d4",
+        "d7d5",
+        "c2c4",
+        "e7e6",
+        "b1c3",
+        "g8f6",
+        "c1g5",
+        "f8e7",
+        "e2e3",
+        "e8g8",
+        "g1f3",
+        "h7h6",
+        "g5h4",
+        "b7b6",
+        "c4d5",
+        "f6d5",
+        "h4e7",
+        "d8e7",
+        "c3d5",
+        "e6d5",
+        "a1c1",
+        "c8e6",
+        "d1a4",
+        "c7c5",
+        "a4a3",
+        "f8c8",
+        "f1b5",
+        "a7a6",
+        "d4c5",
+        "b6c5"
+      ],
+      "fen": "rnr3k1/4qpp1/p3b2p/1Bpp4/8/Q3PN2/PP3PPP/2R1K2R w K - 0 16",
+      "san": "d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6 Bh4 b6 cxd5 Nxd5 Bxe7 Qxe7 Nxd5 exd5 Rc1 Be6 Qa4 c5 Qa3 Rc8 Bb5 a6 dxc5 bxc5",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400170,
+        "depth": 19,
+        "scoreCpWhite": -8
+      }
+    },
+    {
+      "id": "carlsbad",
+      "name": "Queen's Gambit · Carlsbad minority attack",
+      "tags": [
+        "minority-attack",
+        "asymmetric-structure",
+        "slow-manoeuvre"
+      ],
+      "notes": "White can use the b-pawn against Black's c6 base; Black looks for active middlegame play rather than passive defence.",
+      "moves": [
+        "d2d4",
+        "d7d5",
+        "c2c4",
+        "e7e6",
+        "b1c3",
+        "g8f6",
+        "c1g5",
+        "f8e7",
+        "e2e3",
+        "e8g8",
+        "g1f3",
+        "b8d7",
+        "c4d5",
+        "e6d5",
+        "f1d3",
+        "c7c6",
+        "d1c2",
+        "f8e8",
+        "e1g1"
+      ],
+      "fen": "r1bqr1k1/pp1nbppp/2p2n2/3p2B1/3P4/2NBPN2/PPQ2PPP/R4RK1 b - - 3 10",
+      "san": "d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 Nbd7 cxd5 exd5 Bd3 c6 Qc2 Re8 O-O",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400386,
+        "depth": 20,
+        "scoreCpWhite": 36
+      }
+    },
+    {
+      "id": "hedgehog",
+      "name": "English · Hedgehog",
+      "tags": [
+        "cramped-position",
+        "space",
+        "pawn-breaks"
+      ],
+      "notes": "Black accepts a compact pawn shell behind a6, b6, d6 and e6 and waits for ...b5 or ...d5.",
+      "moves": [
+        "g1f3",
+        "g8f6",
+        "c2c4",
+        "c7c5",
+        "b1c3",
+        "e7e6",
+        "g2g3",
+        "b7b6",
+        "f1g2",
+        "c8b7",
+        "e1g1",
+        "f8e7",
+        "d2d4",
+        "c5d4",
+        "d1d4",
+        "d7d6",
+        "e2e4",
+        "a7a6"
+      ],
+      "fen": "rn1qk2r/1b2bppp/pp1ppn2/8/2PQP3/2N2NP1/PP3PBP/R1B2RK1 w kq - 0 10",
+      "san": "Nf3 Nf6 c4 c5 Nc3 e6 g3 b6 Bg2 Bb7 O-O Be7 d4 cxd4 Qxd4 d6 e4 a6",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400486,
+        "depth": 20,
+        "scoreCpWhite": 15
+      }
+    },
+    {
+      "id": "petroff",
+      "name": "Petroff · opposite-side castling",
+      "tags": [
+        "mirrored-centre",
+        "opposite-castling",
+        "doubled-pawns"
+      ],
+      "notes": "Both e-pawns disappear, but the doubled c-pawns and opposite kings turn a nominally symmetric opening into a race.",
+      "moves": [
+        "e2e4",
+        "e7e5",
+        "g1f3",
+        "g8f6",
+        "f3e5",
+        "d7d6",
+        "e5f3",
+        "f6e4",
+        "b1c3",
+        "e4c3",
+        "d2c3",
+        "f8e7",
+        "c1e3",
+        "e8g8",
+        "d1d2",
+        "b8d7",
+        "e1c1"
+      ],
+      "fen": "r1bq1rk1/pppnbppp/3p4/8/8/2P1BN2/PPPQ1PPP/2KR1B1R b - - 6 9",
+      "san": "e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4 Nc3 Nxc3 dxc3 Be7 Be3 O-O Qd2 Nd7 O-O-O",
+      "reference": {
+        "engine": "Stockfish 19",
+        "nodeLimit": 400000,
+        "nodes": 400130,
+        "depth": 17,
+        "scoreCpWhite": 19
+      }
+    }
+  ]
+}

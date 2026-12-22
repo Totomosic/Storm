@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Storm Lab · Engine experiments</title>
+<link rel="stylesheet" href="./style.css">
+<script src="./app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to main content</a>
+<header class="topbar"><div class="brand"><div class="brand-mark" aria-hidden="true">S</div><div><strong>Storm Lab</strong><span>ENGINE RESEARCH</span></div></div><div class="session"><span id="connection" class="connection">Locked</span><button type="button" id="logout" class="quiet" hidden>Disconnect</button></div></header>
+<main id="main">
+<section class="hero">
+<div class="eyebrow"><span></span> BUILD · BENCHMARK · COMPARE</div>
+<h1>Engine experiments</h1>
+<p>Measure how a change plays against Storm’s current <code>codex</code> branch. Compare matched openings, search speed and results at different time controls.</p>
+</section>
+<section id="login-panel" class="panel auth-panel">
+<div><div class="eyebrow">PRIVATE LAB</div><h2>Connect to the lab</h2><p>Enter your API token to start experiments and view their results. It is kept in this tab’s memory only.</p></div>
+<form id="login-form"><label for="token">API token</label><div class="auth-input"><input id="token" name="token" type="password" autocomplete="off" required placeholder="Enter token"><button type="submit" class="primary">Connect</button></div><p id="login-error" class="error" role="alert" hidden></p></form>
+</section>
+<div id="workspace" hidden>
+<div class="work-grid">
+<section class="panel experiment">
+<div class="section-heading"><div><div class="eyebrow">01 / CONFIGURE</div><h2>New experiment</h2></div><span class="pill">Classical</span></div>
+<form id="experiment-form">
+<label for="candidate">Candidate commit</label>
+<input id="candidate" name="candidate" type="text" placeholder="e.g. 9d1a9c2" required minlength="7" maxlength="40" pattern="[0-9a-fA-F]{7,40}" autocapitalize="off" spellcheck="false" autocomplete="off">
+<p class="hint">Commit hash from the Storm repository. Baseline: latest <code>origin/codex</code> resolved at job start.</p>
+<div class="suite-picker"><label for="suite">Opening suite</label>
+<select id="suite" name="suite"><option value="standard" selected>Standard — ordinary openings</option><option value="imbalanced">Imbalanced — curated asymmetric positions</option></select>
+<p class="hint" id="suite-hint">Ordinary seeded openings, used to compare general playing strength.</p></div>
+<fieldset><legend>Time per move</legend><div class="time-options">
+<label><input type="checkbox" name="time" value="100" checked><span>100<span class="unit"> ms</span></span></label>
+<label><input type="checkbox" name="time" value="200"><span>200<span class="unit"> ms</span></span></label>
+<label><input type="checkbox" name="time" value="300"><span>300<span class="unit"> ms</span></span></label>
+<label><input type="checkbox" name="time" value="500" checked><span>500<span class="unit"> ms</span></span></label>
+<label><input type="checkbox" name="time" value="750"><span>750<span class="unit"> ms</span></span></label>
+<label><input type="checkbox" name="time" value="1000" checked><span>1,000<span class="unit"> ms</span></span></label>
+</div></fieldset>
+<div class="form-grid"><div><label for="pairs">Opening pairs / control</label><input id="pairs" type="number" min="1" max="32" step="1" value="4" required></div><div><label for="seed">Opening seed</label><input id="seed" type="number" min="0" max="2147483647" step="1" value="42" required></div><div><label for="max-plies">Ply cap / game</label><input id="max-plies" type="number" min="40" max="400" step="1" value="240" required></div><div class="estimate"><span>GAMES TOTAL</span><strong id="game-count">24</strong><span>2 colors per opening</span></div></div>
+<div class="notice">One engine thread per side · 32 MB hash. Capped games are reported separately.</div>
+<button type="submit" class="primary wide" id="submit">Queue experiment <span aria-hidden="true">→</span></button><p id="form-error" class="error" role="alert" hidden></p>
+</form>
+</section>
+<section class="panel history"><div class="section-heading"><div><div class="eyebrow">02 / TRACK</div><h2>Experiments</h2></div><button type="button" id="refresh" class="quiet">Refresh <span aria-hidden="true">↻</span></button></div><p id="history-message" class="hint" role="status"></p>
+<div class="jobs-list" id="jobs-list"></div></section>
+</div>
+<section class="panel analysis" id="analysis"><div class="section-heading"><div><div class="eyebrow">03 / ANALYZE</div><h2>Results</h2></div></div><div id="detail"><div class="empty"><p>Select an experiment to inspect its commits, progress and results.</p></div></div></section>
+</div>
+<footer><span>Storm Lab</span><span>Color-paired games · Reproducible opening seeds · Immutable commit comparisons</span></footer>
+</main>
+<div id="notification" role="alert" hidden></div>
+</body>
+</html>
