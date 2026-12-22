@@ -1,0 +1,69 @@
+# Building a large, verified game-result corpus
+
+This workflow scales the pilot without copying its held-out positions.
+
+The unit being counted is **one retained quiet chess position**, not one raw move, one replayed PGN or one orientation of a mirrored board. The pipeline verifies observed game endings, removes duplicated games, reserves whole known opening groups, and reconciles positions globally before publication. It writes the same JSONL format used by the [classical tuner](texel-tuning.md). No model is trained by the collection tools.
+
+**Progressive milestone, not final training evidence:** one mixed checkpoint contained 153,322 unique positions from 10,155 contributing games and 3,776 known opening/root groups. There were 45,320 Storm and 108,002 stronger-engine positions. Train / validation / test had 107,397 / 22,934 / 22,991 positions. A separate implementation verified the complete file, its split and game identities, all normalized FENs and the original pilot/match exclusions (SHA-256 `1001e1fe8f51a572a18a4052421859a4766e5cdab438851ce8f01034fd2686ae`). This is a provisional corpus; later PGNs can connect opening groups, changing eligible rows or split assignment. Never concatenate progressive snapshots.
+
+## Supply immutable source chunks
+
+For external Stockfish games, see [pinned runs, license, source hashes and extraction commands](texel-strong-sources.md). The source adapter discards explicit forfeits and other non-board endings; that preliminary screen **does not** make a game eligible. The general importer below replays every accepted mainline, including the final board or claim. The pinned seven-run archive produced 122,885 provisional candidates; this is a count of games, not eligible positions. The engine in Storm remains classical-only.
+
+For current Storm games, supply your own authorized opening book (PGN ZIP with standard games and move history), built binary and exact engine revision. Use `selfplay.py plan --help` for full controls; this example targets two swapped games at each of 720 distinct roots.
+
+```sh
+D=Scripts/texel
+python "$D/selfplay.py" plan --out run-001 --engine ./storm --engine-sha "$ENGINE_SHA256" --revision "$REVISION" \
+  --book ./openings.pgn.zip --book-sha "$BOOK_SHA256" --member openings.pgn \
+  --book-source "$BOOK_SOURCE" --rights "$RIGHTS" \
+  --exclude-keys pilot/corpus/opening-keys.json --exclude-dataset pilot/corpus/dataset.jsonl \
+  --exclude-match pilot/match/plan.json --roots 720 --seed 552413 \
+  --nodes 20000 12000 --per-game 24 --cap 512
+python "$D/selfplay.py" run --out run-001 --engine ./storm --workers 2 --max-games 1440
+python "$D/selfplay.py" export --out run-001 --pgn run-001/finished.pgn --manifest run-001/inputs.json
+```
+
+Choose worker count and optional Linux CPU affinity to leave headroom. Seat budgets are reversed between colours, each engine uses one thread and 16 MiB hash, and results are replayed before a checkpoint is written. A run may be interrupted and resumed with the same plan and binary. The generator never awards draws for the ply cap, never silently changes engine/book hashes, and can export immutable slot ranges with `--start-slot` and `--stop-slot`. When extending the corpus, supply earlier plan files using `--previous-plan` so an identical or mirrored starting root isn't replayed. An open file with a running producer is not a valid input shard.
+
+## Import, freeze, verify
+
+Use Python 3.11+, chess 1.11.2 and SQLite. On Linux the scalable importer has at most two replay workers. The DB is scratch state with one managed writer, not a public API. Maintain space for SQLite/WAL, temporary reconciliation tables and at least two retained snapshots. Source game manifests have the same schema as [v1](texel-pilot-sources.md); many files and a sequence of manifests may be imported.
+
+```sh
+D=Scripts/texel
+python "$D/large_corpus.py" --db corpus.sqlite --manifest run-001/inputs.json \
+  --exclude pilot/corpus --exclude-match pilot/match/plan.json \
+  --per-game 24 --seed 1 --family-plies 4 --workers 2 --ingest-only
+python "$D/large_corpus.py" --db corpus.sqlite --manifest strong/inputs.json \
+  --per-game 24 --seed 1 --family-plies 4 --workers 2 --ingest-only
+python "$D/large_corpus.py" --db corpus.sqlite --status
+
+# Intermediate snapshot: all currently eligible rows, no promise of 1M.
+python "$D/large_corpus.py" --db corpus.sqlite --per-game 24 --family-plies 4 --seed 1 \
+  --publish-only --out snapshot-progress
+python "$D/audit_corpus.py" --dataset snapshot-progress/dataset.jsonl \
+  --opening-keys snapshot-progress/opening-keys.json --summary snapshot-progress/summary.json \
+  --exclude pilot/corpus --exclude-match pilot/match/plan.json --require-mixed --out progress-audit.json
+
+# Example final design: exactly 750k stronger and 250k Storm rows, IF available.
+python "$D/large_corpus.py" --db corpus.sqlite --per-game 24 --family-plies 4 --seed 1 \
+  --publish-only --target 1000000 --strong-share .75 --out snapshot-final
+python "$D/audit_corpus.py" --dataset snapshot-final/dataset.jsonl \
+  --opening-keys snapshot-final/opening-keys.json --summary snapshot-final/summary.json \
+  --exclude pilot/corpus --exclude-match pilot/match/plan.json --require-mixed \
+  --expected-rows 1000000 --min-source-share .25 --out final-audit.json
+```
+
+If no previous corpus exists, use `--no-prior-corpus` explicitly. With previous data, do **not** skip the reserve. The same extractor version and sampling config must be used when resuming a DB. Source hashes and per-chunk offsets guard restart; normalized EPD strings, not just hash digests, define position equality. Same/mirrored positions never count twice. Entire prior groups are rejected, and positions that would cross current splits are dropped instead of moved. Final row caps are deterministic, outcome-blind and never backfilled from a source that happens to have more games. Check the source counts and audit before claiming success. A publish smaller than the requested cap is not a verified million.
+
+## What can still go wrong
+
+- **Different resource counts answer different questions.** The smallest complete audit above took ~40 seconds for 153,322 rows on one cloud run. A separate sparse reconstruction of 42,191 train rows activated 1,939,122 nonzero entries, used 16.2 MB of CSR arrays and peaked around 102 MiB process RSS; this is not a measured memory bound or runtime for a million-row fit. The corpus builder and auditor spool to SQLite. The optimizer streams trace input but keeps final sparse matrices in RAM.
+- **An unbalanced opening can make one colour win far more often.** Preserve outcome, run and book provenance. The first 800 admitted stronger games contained two Black wins; a larger seven-run supply has a very different distribution. Do not fill missing classes by manufacturing mirrors or counting repeats. Report calibration on genuinely held-out regimes; repeat headline checks on separate, more balanced openings before promoting a candidate.
+- **A root is not necessarily an opening family.** PGNs starting from a nonstandard FEN can lack all preceding moves. We link identical or mirrored roots and other known book-path transpositions. Unknown pre-root ancestors cannot be proved disjoint. Known-root counts are not a count of statistically independent games. An additional whole-book or whole-run holdout is recommended. On the audited historical Storm subset, 52 nominal test groups represented only ~18.8 effective groups when weighted by game mass.
+- Keep raw archives and generated datasets private unless redistribution rights are independently established. Source metadata and sampling code can be shared without redistributing opening books. Neither a large row count nor this collection API is evidence of better chess.
+
+### Source-regime audit
+
+A game-count or row-count balance across sources can conceal radically different opening biases. The optional SQLite `source_coverage.py` sidecar reconstructs the same game IDs from the original legal move sequences in hash-verified PGNs, joins only by game ID, and summarizes the published rows by run and book. It does not replace source validation or train a model. See `source_coverage.py --help` for import and report options. On the six-figure checkpoint, one strong run's 253 test games were 136 White wins / 116 draws / **1** Black win; the second's 823 were 264 / 414 / **145**. A supplementary whole-regime holdout should be defined prospectively, rather than treating such different books as interchangeable.

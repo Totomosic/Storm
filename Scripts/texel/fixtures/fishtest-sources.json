@@ -1,0 +1,91 @@
+{
+  "license_from_dataset_card": "lgpl-3.0",
+  "license_source_url": "https://huggingface.co/datasets/official-stockfish/fishtest_pgns/blob/9618a7e2ddb3ee76bed713599d59405cb6efd161/README.md",
+  "repository": "https://huggingface.co/datasets/official-stockfish/fishtest_pgns",
+  "revision": "9618a7e2ddb3ee76bed713599d59405cb6efd161",
+  "runs": [
+    {
+      "archive_bytes": 2297506,
+      "archive_path": "23-02-06/63e0cb2873223e7f52ad9c9b/63e0cb2873223e7f52ad9c9b.pgn.gz",
+      "archive_sha256": "3eef8f02bdf5f3bcc60fb024f1edd4c9effc8b7728aebdf388b703981e14509d",
+      "archive_url": "https://huggingface.co/datasets/official-stockfish/fishtest_pgns/resolve/9618a7e2ddb3ee76bed713599d59405cb6efd161/23-02-06/63e0cb2873223e7f52ad9c9b/63e0cb2873223e7f52ad9c9b.pgn.gz",
+      "id": "63e0cb2873223e7f52ad9c9b",
+      "metadata_sha256": "99e7833fb096a98b9bb75bca9eefee93d7842a5a9aa8f0b95a2c0c5a93966be5",
+      "metadata_url": "https://huggingface.co/datasets/official-stockfish/fishtest_pgns/resolve/9618a7e2ddb3ee76bed713599d59405cb6efd161/23-02-06/63e0cb2873223e7f52ad9c9b/63e0cb2873223e7f52ad9c9b.json",
+      "revision": "9618a7e2ddb3ee76bed713599d59405cb6efd161",
+      "stage": "first"
+    },
+    {
+      "archive_bytes": 6859505,
+      "archive_path": "24-05-23/664ebd1e928b1fb18de4e4b7/664ebd1e928b1fb18de4e4b7.pgn.gz",
+      "archive_sha256": "fb5cd1b4816d8a8df4290935229ecd8ac63c075710f6225c68776ba527c433f6",
+      "archive_url": "https://huggingface.co/datasets/official-stockfish/fishtest_pgns/resolve/9618a7e2ddb3ee76bed713599d59405cb6efd161/24-05-23/664ebd1e928b1fb18de4e4b7/664ebd1e928b1fb18de4e4b7.pgn.gz",
+      "id": "664ebd1e928b1fb18de4e4b7",
+      "metadata_sha256": "caeb612a53868ebe0ac77ed5338e1e3327c78a1b9d0065ec3ebc0dcbd0a56cb9",
+      "metadata_url": "https://huggingface.co/datasets/official-stockfish/fishtest_pgns/resolve/9618a7e2ddb3ee76bed713599d59405cb6efd161/24-05-23/664ebd1e928b1fb18de4e4b7/664ebd1e928b1fb18de4e4b7.json",
+      "revision": "9618a7e2ddb3ee76bed713599d59405cb6efd161",
+      "stage": "first"
+    },
+    {
+      "archive_bytes": 6119260,
+      "archive_path": "23-04-03/642b5f5c77ff3301150d68ca/642b5f5c77ff3301150d68ca.pgn.gz",
+      "archive_sha256": "2bda590bc17a99aa3986e4fcd7801afed78b2384b9e00bc74a39eeedb44f16a8",
+      "archive_url": "https://huggingface.co/datasets/official-stockfish/fishtest_pgns/resolve/9618a7e2ddb3ee76bed713599d59405cb6efd161/23-04-03/642b5f5c77ff3301150d68ca/642b5f5c77ff3301150d68ca.pgn.gz",
+      "id": "642b5f5c77ff3301150d68ca",
+      "metadata_sha256": "5f6d36e68869392abe290e98ea5863a531d57f5741160a1cdcb1c1ff83c060b7",
+      "metadata_url": "https://huggingface.co/datasets/official-stockfish/fishtest_pgns/resolve/9618a7e2ddb3ee76bed713599d59405cb6efd161/23-04-03/642b5f5c77ff3301150d68ca/642b5f5c77ff3301150d68ca.json",
+      "revision": "9618a7e2ddb3ee76bed713599d59405cb6efd161",
+      "stage": "scale-final"
+    },
+    {
+      "archive_bytes": 16292610,
+      "archive_path": "22-11-26/6381a2e8d2b9c924c4c4afe4/6381a2e8d2b9c924c4c4afe4.pgn.gz",
+      "archive_sha256": "a9306f59cda146ed9a8aa43704ec5dae78093211d3d817b49c81480436469cae",
+      "archive_url": "https://huggingface.co/datasets/official-stockfish/fishtest_pgns/resolve/9618a7e2ddb3ee76bed713599d59405cb6efd161/22-11-26/6381a2e8d2b9c924c4c4afe4/6381a2e8d2b9c924c4c4afe4.pgn.gz",
+      "id": "6381a2e8d2b9c924c4c4afe4",
+      "metadata_sha256": "4927cbc2d404b6059d62e1dc6c06fcbd10fe8b4eb6b9c0c776e8c6f91e6c10c7",
+      "metadata_url": "https://huggingface.co/datasets/official-stockfish/fishtest_pgns/resolve/9618a7e2ddb3ee76bed713599d59405cb6efd161/22-11-26/6381a2e8d2b9c924c4c4afe4/6381a2e8d2b9c924c4c4afe4.json",
+      "revision": "9618a7e2ddb3ee76bed713599d59405cb6efd161",
+      "stage": "scale-final"
+    },
+    {
+      "archive_bytes": 29752920,
+      "archive_path": "25-04-10/67f7bd8e31d7cf8afdc46030/67f7bd8e31d7cf8afdc46030.pgn.gz",
+      "archive_sha256": "5b2aae7b4ec63ef82e118a886710eea640bc6aa2a034b904ff22d17e41faf0a0",
+      "archive_url": "https://huggingface.co/datasets/official-stockfish/fishtest_pgns/resolve/9618a7e2ddb3ee76bed713599d59405cb6efd161/25-04-10/67f7bd8e31d7cf8afdc46030/67f7bd8e31d7cf8afdc46030.pgn.gz",
+      "id": "67f7bd8e31d7cf8afdc46030",
+      "metadata_sha256": "ac9d6142382ab91d2e3e2923276aa00652bbc841b896c200fa86e3137e026e2f",
+      "metadata_url": "https://huggingface.co/datasets/official-stockfish/fishtest_pgns/resolve/9618a7e2ddb3ee76bed713599d59405cb6efd161/25-04-10/67f7bd8e31d7cf8afdc46030/67f7bd8e31d7cf8afdc46030.json",
+      "revision": "9618a7e2ddb3ee76bed713599d59405cb6efd161",
+      "stage": "scale-final"
+    },
+    {
+      "archive_bytes": 47977101,
+      "archive_path": "23-09-01/64f25204f5b0c54e3f04c0e7/64f25204f5b0c54e3f04c0e7.pgn.gz",
+      "archive_sha256": "9cdac52cd74c5d50188351a2b1673b962c51ed486e1a4f5c254c693eeebd5d75",
+      "archive_url": "https://huggingface.co/datasets/official-stockfish/fishtest_pgns/resolve/9618a7e2ddb3ee76bed713599d59405cb6efd161/23-09-01/64f25204f5b0c54e3f04c0e7/64f25204f5b0c54e3f04c0e7.pgn.gz",
+      "id": "64f25204f5b0c54e3f04c0e7",
+      "metadata_sha256": "75c6ce30f9364f632ff8c16a9dd911bd03f9598d22abf30f84305fd56ba01517",
+      "metadata_url": "https://huggingface.co/datasets/official-stockfish/fishtest_pgns/resolve/9618a7e2ddb3ee76bed713599d59405cb6efd161/23-09-01/64f25204f5b0c54e3f04c0e7/64f25204f5b0c54e3f04c0e7.json",
+      "revision": "9618a7e2ddb3ee76bed713599d59405cb6efd161",
+      "stage": "scale-final"
+    },
+    {
+      "archive_bytes": 49744554,
+      "archive_path": "26-05-03/69f7ac8d3a3c3e525bb2b22e/69f7ac8d3a3c3e525bb2b22e.pgn.gz",
+      "archive_sha256": "15c2cc609d2d950ac07667ea25628bccc7dd7a060cc094e44963363f274aeea9",
+      "archive_url": "https://huggingface.co/datasets/official-stockfish/fishtest_pgns/resolve/9618a7e2ddb3ee76bed713599d59405cb6efd161/26-05-03/69f7ac8d3a3c3e525bb2b22e/69f7ac8d3a3c3e525bb2b22e.pgn.gz",
+      "id": "69f7ac8d3a3c3e525bb2b22e",
+      "metadata_sha256": "eaa698b1c32203cc5b0ddf427d0897b6f946fbc07b806d95db469dbb3f1a39f4",
+      "metadata_url": "https://huggingface.co/datasets/official-stockfish/fishtest_pgns/resolve/9618a7e2ddb3ee76bed713599d59405cb6efd161/26-05-03/69f7ac8d3a3c3e525bb2b22e/69f7ac8d3a3c3e525bb2b22e.json",
+      "revision": "9618a7e2ddb3ee76bed713599d59405cb6efd161",
+      "stage": "diversity"
+    }
+  ],
+  "stage_chunk_games": {
+    "diversity": 500,
+    "first": 400,
+    "scale-final": 500
+  },
+  "version": 1
+}

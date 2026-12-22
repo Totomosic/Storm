@@ -75,6 +75,8 @@ Independent chess geometry recovered the sparse counts on all 2,344 pilot positi
 
 ## Scaling this up
 
+For resumable disk-backed production and independent audits, see [building a large verified corpus](texel-scale.md).
+
 - Freeze distinct training, validation, test and match collections **in advance**. Add much more varied opening play, time controls, results and endgame types, not just more positions per game. Record book and engine provenance, redistribution rights, termination reasons, versions, budgets and whether tablebases or adjudication were used. Keep the two source labels even when they share opening families.
 - Inspect effective numbers of games/opening families, not just FEN counts. Check group overlap, duplicate mirrors, validation class coverage, per-weight activation and coverage by phase. Start with a smaller or grouped feature set if the data cannot support hundreds of independent weights. Smoothing or shared priors across adjacent squares/mobility may be worth a separately registered experiment.
 - With enough independent openings, pre-register Storm-only, stronger-engine-only and mixed-source fits, using the **same** splits, then compare rounded held-out losses source by source with opening-clustered uncertainty. More balanced, independently generated Storm **current-version** self-play should help establish whether the historical source is representative. Do not use this already-inspected pilot test to choose the next experiment.
