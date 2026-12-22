@@ -1,0 +1,21 @@
+# name<TAB>forced_draw<TAB>legal FEN; positions alone are NOT labelled training data.
+starting	0	rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+middlegame	0	r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1
+white_advantage	0	4k3/8/8/8/8/3Q4/8/4K3 w - - 0 1
+black_to_move	0	4k3/8/8/8/8/3Q4/8/4K3 b - - 0 1
+clock_17	0	4k3/8/8/8/8/3Q4/8/4K3 b - - 17 25
+clock_99	0	4k3/8/8/8/8/3Q4/8/4K3 b - - 99 80
+clock_100	0	4k3/8/8/8/8/3Q4/8/4K3 b - - 100 80
+clock_110	0	4k3/8/8/8/8/3Q4/8/4K3 b - - 110 80
+pawn_cache_first	0	2r3k1/1p3p1p/p3b1p1/P3P3/2PN1P2/1P4P1/7P/2R3K1 w - - 0 29
+pawn_cache_moved	0	2r3k1/1p3p1p/p3b1p1/P3P3/2P2P2/1P2N1P1/7P/2R3K1 b - - 1 29
+pawn_cache_king_moved	0	2r3k1/1p3p1p/p3b1p1/P3P3/2P2P2/1P2N1P1/6KP/2R5 w - - 2 30
+isolated_doubled	0	4k3/2p2p2/2p5/8/3P4/8/3P2P1/4K3 w - - 0 1
+closed_support	0	2k5/2pp2p1/4p3/3P4/2P1P3/8/5P2/2K5 b - - 11 29
+kpk_draw	1	8/8/8/4k3/8/4K3/4P3/8 w - - 0 1
+kpk_win	0	8/8/8/4k3/8/4K3/4P3/8 b - - 0 1
+wrong_bishop	1	k7/P4K2/8/8/8/8/5B2/8 w - - 45 209
+right_bishop	0	1k6/8/P7/8/5K2/8/4B3/8 b - - 0 1
+kbn	0	8/7k/8/8/3BK3/4N3/8/8 w - - 7 1
+kbb	0	8/7k/8/8/3BK3/3B4/8/8 w - - 5 1
+queen_vs_knight	0	7k/5n2/8/8/3QK3/8/8/8 b - - 3 1

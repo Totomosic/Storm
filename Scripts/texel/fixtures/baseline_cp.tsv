@@ -1,0 +1,21 @@
+# White CP from unmodified 52415e14c814377ab3f0011e3fd464ad78cf7374, native Storm::Evaluate.
+starting	7
+middlegame	-5
+white_advantage	807
+black_to_move	792
+clock_17	657
+clock_99	7
+clock_100	0
+clock_110	0
+pawn_cache_first	198
+pawn_cache_moved	196
+pawn_cache_king_moved	210
+isolated_doubled	0
+closed_support	-6
+kpk_draw	0
+kpk_win	84
+wrong_bishop	0
+right_bishop	313
+kbn	683
+kbb	697
+queen_vs_knight	728

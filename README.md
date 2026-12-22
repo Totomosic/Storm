@@ -8,6 +8,8 @@ Storm uses a built-in classical evaluator. No external network file is needed. W
 upgrading from a build that advertised the old `Use NNUE` UCI option, remove that
 option from GUI engine profiles; the executable ignores the legacy command.
 
+Optional research workflow: [tune classical evaluation weights from game results](docs/texel-tuning.md). Normal builds do not train or load an external model.
+
 ## Features
 - Bitboards and magic bitboard move generation
 - UCI protocol

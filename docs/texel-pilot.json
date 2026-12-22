@@ -1,0 +1,519 @@
+{
+  "production_weight_change": false,
+  "parent_commit": "52415e14c814377ab3f0011e3fd464ad78cf7374",
+  "purpose": "Pipeline correctness pilot; no strength or speed gain established.",
+  "dataset": {
+    "sha256": "4ff970fc311ac91356cd61fe663346f673880f0e7695240572da1095aa6bda65",
+    "sources": [
+      {
+        "book_plies": 16,
+        "book_sha256": "f438b4d2aa47bbe2f78ec74b267e858fa8c2018867b79f01b8a4271183ad9b20",
+        "engine_sha256": [
+          "6919567e6f3c7043d101f31079c7b5ee770c72fd6fdc77a7e0fae0c4c30f672a",
+          "72126e148524b2298dfea5568d1715f67d85caf37695a9a4ca3ecfd60361c150"
+        ],
+        "path": "capture-replication.cpu0.pgn",
+        "provenance": "Locally generated Storm classical evaluation match: capture-replication, repeated opening with colour swap, 1 thread, 32 MiB, 200 ms/move. Both engines Storm classical builds.",
+        "sha256": "095cb3973effab8bb3bf5cea2c89cd46b58744dbd9b6b764b30e9e46e04f6b6c",
+        "source": "storm_selfplay"
+      },
+      {
+        "book_plies": 16,
+        "book_sha256": "19eeacaa569f2432490f7345e81598939cd23284783fc9bf0b4d6703f00a1dd0",
+        "engine_sha256": [
+          "41c15b27f84c762e89a8b245f2af0ba915ce150735749e7f04079bd26507b088",
+          "4221399acdc3bb6c5c8eb90826d311282788a8af968e38daadfda3c8953f7063"
+        ],
+        "path": "release-pair-final.cpu0.pgn",
+        "provenance": "Locally generated Storm classical evaluation match: release-pair-final, repeated opening with colour swap, 1 thread, 32 MiB, 200 ms/move. Both engines Storm classical builds.",
+        "sha256": "43c6f763c449a36b4a9d1a3f00c18d42b8e697d7f737a748375be11d40caa2c4",
+        "source": "storm_selfplay"
+      },
+      {
+        "book_plies": 16,
+        "book_sha256": "19eeacaa569f2432490f7345e81598939cd23284783fc9bf0b4d6703f00a1dd0",
+        "engine_sha256": [
+          "41c15b27f84c762e89a8b245f2af0ba915ce150735749e7f04079bd26507b088",
+          "4221399acdc3bb6c5c8eb90826d311282788a8af968e38daadfda3c8953f7063"
+        ],
+        "path": "release-pair-final.cpu1.pgn",
+        "provenance": "Locally generated Storm classical evaluation match: release-pair-final, repeated opening with colour swap, 1 thread, 32 MiB, 200 ms/move. Both engines Storm classical builds.",
+        "sha256": "2c60db29629d14f51999ec42da55a645b1f0a2c3e9f2cd692c430f6cc3da1cff",
+        "source": "storm_selfplay"
+      },
+      {
+        "book_plies": 16,
+        "book_sha256": "19eeacaa569f2432490f7345e81598939cd23284783fc9bf0b4d6703f00a1dd0",
+        "engine_sha256": [
+          "41c15b27f84c762e89a8b245f2af0ba915ce150735749e7f04079bd26507b088",
+          "4221399acdc3bb6c5c8eb90826d311282788a8af968e38daadfda3c8953f7063"
+        ],
+        "path": "release-pair-final.cpu8.pgn",
+        "provenance": "Locally generated Storm classical evaluation match: release-pair-final, repeated opening with colour swap, 1 thread, 32 MiB, 200 ms/move. Both engines Storm classical builds.",
+        "sha256": "f495f8950038e9785168276863373a48549b23c295415176fcd1f263c52e4359",
+        "source": "storm_selfplay"
+      },
+      {
+        "book_plies": 16,
+        "book_sha256": "a9b60d0e3ca2e5b2bfbb7d2d9cbaa286730dee1027fda7118984abe08ff821a7",
+        "engine_sha256": "0f83d24cc46d2c66c60f16001af5444873bc112b7d028594513426894c12da19",
+        "path": "stockfish19.pgn",
+        "provenance": "Local Stockfish 19 self-play, 2000 vs 5000 nodes/move, reverse colours each opening, 1 thread, 16 MiB; no tablebase, cap excluded.",
+        "sha256": "c0aea22bd0310c913d194388f11613b4d1cc7ab6a62ddcdc8e044614bf2b1eb8",
+        "source": "strong_engine"
+      }
+    ],
+    "per_game": 12,
+    "seed": 1,
+    "family_plies": 4,
+    "verified_games": 224,
+    "contributing_games": 223,
+    "sampled_occurrences": 2355,
+    "unique_quiet_positions": 2344,
+    "duplicate_occurrences_collapsed": 11,
+    "cross_split_normalized_collisions": 0
+  },
+  "fit": {
+    "config": {
+      "epochs": 30,
+      "rate": 0.75,
+      "l2": 1e-05,
+      "max_delta": 32,
+      "strong_share": 0.5,
+      "bootstrap": 1000,
+      "seed": 20261222
+    },
+    "K": 1.25,
+    "schema_sha256": "5298af30afd15ac2e2b70308f461577a5dcfe9e41f7c865045c7b59a2f820532",
+    "selected_epoch": 0,
+    "selected_changed_integer_weights": 0,
+    "report_sha256": "d1a4754311f22061301fe7ead3b5d31006fba3d2ea47cf76f1df09ee04a1db16",
+    "selected_header_sha256": "db9a85a0497d9ec90f558e8d7e4f9de2a0a4159077000aa5d2003658ffa75864",
+    "splits": {
+      "train": {
+        "mix": {
+          "positions": 1897,
+          "games": 179,
+          "opening_groups": 26,
+          "baseline_exact_brier": 0.08064262505801358,
+          "rounded_exact_brier": 0.08064262505801358,
+          "candidate_continuous_brier": 0.0806503621692369,
+          "rounded_minus_baseline_brier": 0.0,
+          "paired_opening_bootstrap_delta_95ci": [
+            0.0,
+            0.0
+          ]
+        },
+        "source": {
+          "storm_selfplay": {
+            "positions": 1219,
+            "games": 117,
+            "opening_groups": 26,
+            "baseline_exact_brier": 0.06687591818037929,
+            "rounded_exact_brier": 0.06687591818037929,
+            "candidate_continuous_brier": 0.0667815902700134,
+            "rounded_minus_baseline_brier": 0.0,
+            "paired_opening_bootstrap_delta_95ci": [
+              0.0,
+              0.0
+            ]
+          },
+          "strong_engine": {
+            "positions": 678,
+            "games": 62,
+            "opening_groups": 12,
+            "baseline_exact_brier": 0.09440933193564785,
+            "rounded_exact_brier": 0.09440933193564785,
+            "candidate_continuous_brier": 0.09451913406846042,
+            "rounded_minus_baseline_brier": 0.0,
+            "paired_opening_bootstrap_delta_95ci": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      },
+      "validation": {
+        "mix": {
+          "positions": 137,
+          "games": 14,
+          "opening_groups": 3,
+          "baseline_exact_brier": 0.06232616679613388,
+          "rounded_exact_brier": 0.06232616679613388,
+          "candidate_continuous_brier": 0.06262102264711336,
+          "rounded_minus_baseline_brier": 0.0,
+          "paired_opening_bootstrap_delta_95ci": null
+        },
+        "source": {
+          "storm_selfplay": {
+            "positions": 69,
+            "games": 8,
+            "opening_groups": 3,
+            "baseline_exact_brier": 0.07041563277694482,
+            "rounded_exact_brier": 0.07041563277694482,
+            "candidate_continuous_brier": 0.07077666745399169,
+            "rounded_minus_baseline_brier": 0.0,
+            "paired_opening_bootstrap_delta_95ci": null
+          },
+          "strong_engine": {
+            "positions": 68,
+            "games": 6,
+            "opening_groups": 2,
+            "baseline_exact_brier": 0.054236700815322954,
+            "rounded_exact_brier": 0.054236700815322954,
+            "candidate_continuous_brier": 0.05446537784023506,
+            "rounded_minus_baseline_brier": 0.0,
+            "paired_opening_bootstrap_delta_95ci": null
+          }
+        }
+      },
+      "test": {
+        "mix": {
+          "positions": 310,
+          "games": 30,
+          "opening_groups": 4,
+          "baseline_exact_brier": 0.06978342183773581,
+          "rounded_exact_brier": 0.06978342183773581,
+          "candidate_continuous_brier": 0.06959342129943889,
+          "rounded_minus_baseline_brier": 0.0,
+          "paired_opening_bootstrap_delta_95ci": null
+        },
+        "source": {
+          "storm_selfplay": {
+            "positions": 181,
+            "games": 18,
+            "opening_groups": 4,
+            "baseline_exact_brier": 0.06286515737342394,
+            "rounded_exact_brier": 0.06286515737342394,
+            "candidate_continuous_brier": 0.06269829946267186,
+            "rounded_minus_baseline_brier": 0.0,
+            "paired_opening_bootstrap_delta_95ci": null
+          },
+          "strong_engine": {
+            "positions": 129,
+            "games": 12,
+            "opening_groups": 4,
+            "baseline_exact_brier": 0.07670168630204768,
+            "rounded_exact_brier": 0.07670168630204768,
+            "candidate_continuous_brier": 0.07648854313620589,
+            "rounded_minus_baseline_brier": 0.0,
+            "paired_opening_bootstrap_delta_95ci": null
+          }
+        }
+      }
+    }
+  },
+  "diagnostic": {
+    "epoch": 30,
+    "changed_integer_weights": 53,
+    "header_sha256": "b643b9f1149d688d3466cf01a1ce4ead861325a0de70e6895d9de5c5e9e35689",
+    "changes_to_absolute_default": {
+      "psqt.pawn.a5.mg": 1,
+      "psqt.pawn.b5.mg": -1,
+      "psqt.pawn.d5.mg": 1,
+      "psqt.pawn.e5.mg": -1,
+      "psqt.pawn.b4.mg": -1,
+      "psqt.pawn.c4.mg": -1,
+      "psqt.pawn.e4.mg": -1,
+      "psqt.pawn.f4.mg": 1,
+      "psqt.pawn.a3.mg": -2,
+      "psqt.pawn.b3.mg": 1,
+      "psqt.pawn.f3.mg": 1,
+      "psqt.pawn.a2.mg": 1,
+      "psqt.pawn.b2.mg": 1,
+      "psqt.pawn.c2.mg": 1,
+      "psqt.pawn.d2.mg": 1,
+      "psqt.pawn.f2.mg": -1,
+      "psqt.pawn.g2.mg": -1,
+      "psqt.knight.d4.mg": -1,
+      "psqt.knight.e4.mg": 1,
+      "psqt.knight.b3.mg": 1,
+      "psqt.knight.f3.mg": -1,
+      "psqt.knight.d2.mg": -1,
+      "psqt.knight.e2.mg": 1,
+      "psqt.bishop.b2.mg": 1,
+      "psqt.bishop.e2.mg": -1,
+      "psqt.bishop.c1.mg": -1,
+      "psqt.rook.f1.mg": -1,
+      "psqt.rook.h1.mg": 1,
+      "psqt.queen.c2.mg": -1,
+      "psqt.queen.d1.mg": 1,
+      "psqt.king.c1.mg": 1,
+      "psqt.king.e1.mg": 1,
+      "psqt.king.g1.mg": -1,
+      "mobility.knight.4.mg": 1,
+      "mobility.bishop.3.mg": -1,
+      "mobility.bishop.6.mg": -1,
+      "mobility.bishop.7.mg": -1,
+      "mobility.bishop.8.mg": -1,
+      "mobility.rook.2.mg": 1,
+      "mobility.rook.3.mg": -1,
+      "mobility.rook.4.mg": 1,
+      "mobility.queen.7.mg": 1,
+      "pawn.isolated.mg": -1,
+      "pawn.supported_nonpasser.mg": 3,
+      "psqt.pawn.a4.eg": 1,
+      "psqt.pawn.a3.eg": -1,
+      "psqt.pawn.g3.eg": 1,
+      "psqt.pawn.f2.eg": 1,
+      "psqt.pawn.g2.eg": -1,
+      "psqt.pawn.h2.eg": 1,
+      "psqt.king.g2.eg": 1,
+      "psqt.king.g1.eg": -1,
+      "pawn.supported_nonpasser.eg": -1
+    },
+    "validation_only": {
+      "mix": {
+        "positions": 137,
+        "games": 14,
+        "opening_groups": 3,
+        "baseline_exact_brier": 0.06232616679613388,
+        "rounded_exact_brier": 0.06256542766932902,
+        "candidate_continuous_brier": 0.06284012687801815,
+        "rounded_minus_baseline_brier": 0.00023926087319513925,
+        "paired_opening_bootstrap_delta_95ci": null
+      },
+      "source": {
+        "storm_selfplay": {
+          "positions": 69,
+          "games": 8,
+          "opening_groups": 3,
+          "baseline_exact_brier": 0.07041563277694482,
+          "rounded_exact_brier": 0.07219835018379676,
+          "candidate_continuous_brier": 0.07258268825486362,
+          "rounded_minus_baseline_brier": 0.0017827174068519532,
+          "paired_opening_bootstrap_delta_95ci": null
+        },
+        "strong_engine": {
+          "positions": 68,
+          "games": 6,
+          "opening_groups": 2,
+          "baseline_exact_brier": 0.054236700815322954,
+          "rounded_exact_brier": 0.052932505154861274,
+          "candidate_continuous_brier": 0.05309756550117272,
+          "rounded_minus_baseline_brier": -0.0013041956604616747,
+          "paired_opening_bootstrap_delta_95ci": null
+        }
+      }
+    },
+    "test_loss": "not evaluated for model selection; validation-selected model only"
+  },
+  "paired_match": {
+    "config": {
+      "baseline_sha256": "d8ed80e437a7f08986e244e24d76492ee14227a45890c87a5b77b40839fc1b87",
+      "candidate_sha256": "9a7fa79ea7fca20cc1e769f04179ac03895261c8846bcb375f8e8ade7d1b46b2",
+      "book_sha256": "ed7e992d30d660a1a89852ef97600065e0fccdfd20d92f6852e784128d4cae5f",
+      "exclusion_sha256": "761fb37411d3431950c97bbac5324b94f59aa26bafc9ed1edf9afd613b7949a2",
+      "exclusion_positions_sha256": "4ff970fc311ac91356cd61fe663346f673880f0e7695240572da1095aa6bda65",
+      "nodes": 4000,
+      "seed": 192307,
+      "threads_per_engine": 1,
+      "hash_mb": 16,
+      "max_post_opening_plies": 240
+    },
+    "book_opening_ids": [
+      "op-032",
+      "op-007",
+      "op-004",
+      "op-060",
+      "op-016",
+      "op-034",
+      "op-082",
+      "op-047",
+      "op-105",
+      "op-066",
+      "op-100",
+      "op-013"
+    ],
+    "pair_game_scores": [
+      [
+        "op-032",
+        [
+          1.0,
+          0.5
+        ]
+      ],
+      [
+        "op-007",
+        [
+          0.5,
+          0.0
+        ]
+      ],
+      [
+        "op-004",
+        [
+          1.0,
+          0.0
+        ]
+      ],
+      [
+        "op-060",
+        [
+          0.0,
+          0.5
+        ]
+      ],
+      [
+        "op-016",
+        [
+          1.0,
+          0.5
+        ]
+      ],
+      [
+        "op-034",
+        [
+          0.5,
+          0.0
+        ]
+      ],
+      [
+        "op-082",
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      [
+        "op-047",
+        [
+          0.5,
+          1.0
+        ]
+      ],
+      [
+        "op-105",
+        [
+          0.5,
+          1.0
+        ]
+      ],
+      [
+        "op-066",
+        [
+          0.5,
+          0.5
+        ]
+      ],
+      [
+        "op-100",
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      [
+        "op-013",
+        [
+          0.0,
+          0.0
+        ]
+      ]
+    ],
+    "outcomes": {
+      "checkmate": 15,
+      "insufficient_material": 1,
+      "threefold_repetition": 7,
+      "stalemate": 1
+    },
+    "summary": {
+      "games": 24,
+      "wins": 7,
+      "draws": 9,
+      "losses": 8,
+      "caps": 0,
+      "complete_pairs": 12,
+      "paired_score": 0.4791666666666667,
+      "paired_ci95": [
+        0.3333333333333333,
+        0.6041666666666666
+      ],
+      "score_over_all": 0.4791666666666667,
+      "score_bounds": [
+        0.4791666666666667,
+        0.4791666666666667
+      ],
+      "note": "Opening-pair bootstrap over decided pairs only; caps are not draws. No Elo claim.",
+      "legacy_game_uci_nps_estimate": {
+        "baseline": 2109263.6579572447,
+        "candidate": 1985320.0908059024,
+        "percent_change": -5.876153352558012
+      }
+    },
+    "game_nps_caveat": "Legacy timing mixed final nodes and last completed-depth UCI times; not a speed benchmark.",
+    "pgn_sha256": "3bceb601439ced32f641fca5e80f37df001e279f805e5787dffc1e7503c736da"
+  },
+  "matched_root_speed": {
+    "config": {
+      "nodes": 250000,
+      "hash_mb": 16,
+      "threads": 1,
+      "passes": 2,
+      "cpu": 8,
+      "process": "fresh per search",
+      "cpu_affinity_parent": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "machine": "x86_64",
+      "kernel": "6.18.64",
+      "seed": 192307,
+      "order": "rotated across roots and reversed per root on the second pass",
+      "timing": "monotonic go to bestmove; excludes spawn, UCI option setup, position setup",
+      "interval": "10000 whole-root bootstrap resamples, paired geomean throughput ratio",
+      "caveat": "Shared host, core affinity not exclusive; same input may produce different search trees. Not a speed guarantee or Elo test."
+    },
+    "comparisons": {
+      "candidate": {
+        "n_roots": 12,
+        "root_geomean_nps_delta_percent": -8.425410618967216,
+        "root_bootstrap_95_percent": [
+          -18.575804274011006,
+          1.2315826554969926
+        ],
+        "signatures_matching_baseline": 0,
+        "comparisons": 24
+      },
+      "unchanged_header": {
+        "n_roots": 12,
+        "root_geomean_nps_delta_percent": 1.74274212544629,
+        "root_bootstrap_95_percent": [
+          -4.428623079370776,
+          7.8534755566228815
+        ],
+        "signatures_matching_baseline": 24,
+        "comparisons": 24
+      }
+    },
+    "raw_report_sha256": "a7453acd781a41ec30e0a9137227d025264db0c255464efa11b88fe9052a4177"
+  },
+  "verification": {
+    "unit_tests": 16,
+    "uci_tests_per_binary": 39,
+    "production_binaries_checked": [
+      "baseline",
+      "selected epoch 0",
+      "diagnostic epoch 30"
+    ],
+    "pilot_sparse_geometry_and_baseline_native_parity_rows": 2344,
+    "feature_ids_activated": 860,
+    "actual_selected_native_mismatches": 0,
+    "actual_diagnostic_native_mismatches": 0,
+    "actual_diagnostic_changed_positions": 1624,
+    "actual_diagnostic_largest_abs_change_cp": 24,
+    "all_parameter_perturbation_positions": 2344,
+    "all_parameter_perturbation_changed_positions": 2291,
+    "all_parameter_perturbation_native_mismatches": 0,
+    "fixture_positions": 158,
+    "max_absolute_numeric_gradient_error": 1.36e-12,
+    "gradient_coordinates": 18
+  }
+}
