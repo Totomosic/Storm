@@ -100,3 +100,22 @@ python "$D/score_frozen.py" --dataset snapshot-final/dataset.jsonl --trace-bin b
 ```
 
 Only the second command reads test outcomes for predictive scoring; it checks hashes, K, source weights, feature schema, rounded candidate and test roster without refitting. It refuses to overwrite a prior report. A poor final result is a negative result, not an invitation to try a new hyperparameter against the same test set. A future confirmatory test needs a new untouched reserve.
+
+## After training: a prospective three-control match
+
+Choose openings independently of the fitted weights and final test losses. Freeze an ordered pool *before* fitting. A stronger reference engine can supply plausible, roughly even continuations from a seed repertoire; it never supplies outcome labels. The optional `match_book.py freeze --help` recipe pins its reference binary, predeclared reference-node budgets, seed, prior corpus/match plans and comparison with known keys/positions. For studies without this exact reference build, supply a separately prepared auditable pool rather than substituting another binary unseen. Freeze the reference opening coordinates, not just a random seed.
+
+After the final corpus audit, select the first eligible 24 in that frozen order. The selector checks four-ply family and book-exit positions in *both* board orientations against the final JSONL and all known aliases, observed book paths and position records in the SQLite input database. For PGNs beginning at a FEN this cannot recover unknown earlier opening moves. If there aren't enough eligible roots, stop: do not add or swap openings after looking at game results.
+
+```sh
+D=Scripts/texel
+python "$D/match_book.py" select --pool pool.json --pool-sha "$PREDECLARED_POOL_SHA256" \
+  --snapshot snapshot-final --db corpus.sqlite --pairs 24 --output selected.json
+python "$D/play_suite.py" --baseline ./untuned-storm --candidate ./candidate-storm \
+  --selection selected.json --out-dir match-evidence --cpus 3 4 5 \
+  --hash-mb 16 --max-plies 240 --seed 192307
+```
+
+Use three distinct, permitted Linux CPU IDs for your host. Each time control runs one sequential series (100, 500 or 1000 ms per move) on its own CPU, with one search thread and both colours played at every opening. Fresh processes and identical hash settings avoid state leaking between games. For 24 roots, the suite produces 48 games per time control, 144 total. It replays each saved PGN and checks the colour assignment, root, UCI budget, terminal reason/claim, move limit and result. Unfinished games from a ply cap do not score half a point. Rerunning the identical command verifies and reuses completed games; changing binaries, roots, controls, CPU map or harness rejects the old run. A stop file can pause between games. Group all six games per opening when summarizing uncertainty across controls; three controls at one opening are not three independent opening draws.
+
+Report per-control scores/caps and paired intervals, even if they conflict. In-game NPS is unavailable for timed searches when the engine doesn't send a complete node count at bestmove. Use the separate same-root, fixed-node timing benchmark (`bench.py`, e.g. 250,000 nodes/root, two counterbalanced passes) rather than dividing a partial node count by move time. Keep the paired game result separate from that throughput measurement. Positive speed or a short match alone does not establish an Elo gain.
