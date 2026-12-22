@@ -35,7 +35,9 @@ for d in static vendor deploy/spdlog; do
   install -d -m 0755 "/opt/storm-lab/$d"
   cp -a -- "$src/$d/." "/opt/storm-lab/$d/"
   chown -R root:root "/opt/storm-lab/$d"
-  chmod -R go-w "/opt/storm-lab/$d"
+  # Git checkout umask can be 077; public app assets/deps must be readable
+  # and traversable by the dedicated nonroot service, never writable.
+  chmod -R a+rX,go-w "/opt/storm-lab/$d"
 done
 install -d -m 0755 /opt/storm-lab/tools
 install -m 0755 "$src/tools/stormlab.py" /opt/storm-lab/tools/stormlab.py
