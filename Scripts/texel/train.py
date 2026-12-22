@@ -8,6 +8,10 @@ score*, not separate win/draw/loss probabilities. K is fitted to the integer
 baseline on training games only, then frozen. Validation selects an epoch by
 its exact ROUND-TO-INTEGER model loss, with the unchanged engine eligible.
 Test outcomes never participate in calibration, optimization or selection.
+For development ALWAYS pass --validation-only: only train/validation are traced,
+materialized and reported. The default additionally reports test metrics for
+legacy pilot reproduction. Pin the chosen model.lock.json digest externally
+before a separate score_frozen.py invocation releases final test metrics.
 
 Requires numpy and scipy. No engine, source file or game record is modified.
 Each dataset JSONL record supplies fen, outcome, game_id, opening_group, split
@@ -263,16 +267,16 @@ def interval(split, diff, shares, repetitions, seed):
     return [float(x) for x in np.quantile(samples, [.025, .975])]
 
 
-def split_report(split, default, d, k, args):
+def split_report(split, default, d, k, args, rounded_only=False):
     base = brier(split.white_cp, split.y, k)
     rounded = brier(split.scores(round_weights(default, d)-default, exact=True), split.y, k)
-    smooth = brier(split.scores(d), split.y, k)
+    smooth = None if rounded_only else brier(split.scores(d), split.y, k)
     def section(mass, shares):
         mask = mass > 0
         return {"positions": int(mask.sum()), "games": len({g for g, b in zip(split.games, mask) if b}),
                 "opening_groups": len({g for g, b in zip(split.groups, mask) if b}),
                 "baseline_exact_brier": float(mass @ base), "rounded_exact_brier": float(mass @ rounded),
-                "candidate_continuous_brier": float(mass @ smooth),
+                **({"candidate_continuous_brier": float(mass @ smooth)} if smooth is not None else {}),
                 "rounded_minus_baseline_brier": float(mass @ (rounded-base)),
                 "paired_opening_bootstrap_delta_95ci": interval(split, rounded-base, shares, args.bootstrap, args.seed)}
     shares = dict(zip(SOURCES, (1-args.strong_share, args.strong_share)))
@@ -289,13 +293,51 @@ def json_lines(f):
             raise ValueError(f"invalid JSONL line {n}: {err}") from err
 
 
+def partition(row):
+    split = row["split"]
+    if split not in SPLITS:
+        raise ValueError("unknown dataset split")
+    return split
+
+
+def selected_rows(args, selected):
+    # Group and game metadata is checked across the entire roster. Do not look
+    # up an outcome on a partition that the caller did not request.
+    game_record, opening_split = {}, {}
+    with args.dataset.open() as ds:
+        for n, row in enumerate(json_lines(ds), 1):
+            split = partition(row)
+            game = (split, row["opening_group"], row["source"])
+            if split in selected:
+                game += (row["outcome"],)
+            if game_record.setdefault(row["game_id"],game) != game:
+                raise ValueError(f"record {n}: inconsistent split, opening, source or outcome within game")
+            if opening_split.setdefault(row["opening_group"],split) != split:
+                raise ValueError(f"record {n}: opening group occurs in multiple splits")
+            if split in selected:
+                yield row
+
+
+def selected_precomputed(ds, traces, selected):
+    # Cached traces align to the complete roster. Skip unrequested lines as
+    # opaque bytes/text; do not deserialize or evaluate held-out traces in dev.
+    for n,(m,line) in enumerate(zip_longest(json_lines(ds),traces),1):
+        if m is None or line is None:
+            raise ValueError("dataset/trace length mismatch")
+        if partition(m) in selected:
+            try:
+                yield json.loads(line)
+            except ValueError as err:
+                raise ValueError(f"invalid trace JSONL line {n}: {err}") from err
+
+
 @contextmanager
-def trace_input(args):
+def trace_input(args, selected=SPLITS):
     if not args.trace_bin:
         if args.schema is None or args.traces is None:
             raise ValueError("use --trace-bin BIN, or both --schema FILE and --traces FILE")
-        with args.traces.open() as f:
-            yield json.loads(args.schema.read_text()), json_lines(f)
+        with args.traces.open() as f, args.dataset.open() as ds:
+            yield json.loads(args.schema.read_text()), selected_precomputed(ds,f,selected)
         return
     if args.traces or args.schema:
         raise ValueError("--trace-bin and precomputed --schema/--traces are mutually exclusive")
@@ -305,6 +347,8 @@ def trace_input(args):
     with tempfile.TemporaryFile(mode="w+") as fens:
         with args.dataset.open() as ds:
             for m in json_lines(ds):
+                if partition(m) not in selected:
+                    continue
                 fen = m["fen"]
                 if not isinstance(fen, str) or not fen or "\n" in fen or "\r" in fen:
                     raise ValueError("FEN must be one nonempty line")
@@ -320,26 +364,42 @@ def trace_input(args):
                     proc.kill()
 
 
-def load(args):
-    game_record = {}
-    opening_split = {}
-    with trace_input(args) as (schema, traces):
-        builders = {s: Builder(schema) for s in SPLITS}
-        with args.dataset.open() as ds:
-            for n, (m, t) in enumerate(zip_longest(json_lines(ds), traces), 1):
-                try:
-                    if m is None or t is None:
-                        raise ValueError("dataset/trace length mismatch")
-                    split = m["split"]
-                    builders[split].add(m, t)
-                    game = (split, m["opening_group"], m["source"], m["outcome"])
-                    if game_record.setdefault(m["game_id"], game) != game:
-                        raise ValueError("inconsistent split, opening, source or outcome within game")
-                    if opening_split.setdefault(m["opening_group"], split) != split:
-                        raise ValueError("opening group occurs in multiple splits")
-                except (KeyError, TypeError, ValueError) as err:
-                    raise ValueError(f"record {n}: {err}") from err
+def load(args, selected=SPLITS):
+    with trace_input(args, selected) as (schema, traces):
+        builders = {s: Builder(schema) for s in selected}
+        for n, (m, t) in enumerate(zip_longest(selected_rows(args,selected), traces), 1):
+            try:
+                if m is None or t is None:
+                    raise ValueError("dataset/trace length mismatch")
+                builders[m["split"]].add(m,t)
+            except (KeyError, TypeError, ValueError) as err:
+                raise ValueError(f"selected record {n}: {err}") from err
         return schema, {s: builder.finish() for s, builder in builders.items()}
+
+
+def roster_sha(path):
+    """Bind every row/order/field, allowing ONLY test outcome to be revealed."""
+    h = hashlib.sha256()
+    with path.open() as ds:
+        for m in json_lines(ds):
+            if partition(m) == "test":
+                m.pop("outcome",None)
+            h.update(json.dumps(m,sort_keys=True,separators=(",",":"),allow_nan=False).encode())
+            h.update(b"\n")
+    return h.hexdigest()
+
+
+def input_hashes(args):
+    return {field + "_sha256": file_sha(getattr(args,field)) for field in
+            ("dataset","trace_bin","traces","schema") if getattr(args,field)}
+
+
+def schema_sha(schema):
+    return hashlib.sha256(json.dumps(schema,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+
+
+def valid_sha(value):
+    return isinstance(value,str) and len(value)==64 and all(c in "0123456789abcdef" for c in value)
 
 
 def write_header(path, rounded):
@@ -365,6 +425,9 @@ def main():
     p.add_argument("--schema", type=Path, help="frozen trace schema, used with --traces instead of --trace-bin")
     p.add_argument("--traces", type=Path, help="native trace JSONL in the exact order of --dataset")
     p.add_argument("--out-dir", type=Path, required=True, help="write report.json, weights.json and candidate.h here")
+    p.add_argument("--validation-only",action="store_true",
+                   help="development mode: trace/score train and validation only; write model.lock.json in a fresh directory")
+    p.add_argument("--sealed-dataset-sha256",help="validation-only: pre-pinned full labelled dataset digest if test labels are redacted")
     p.add_argument("--epochs", type=int, default=30, help="full-batch Adam passes (0-1000, default 30)")
     p.add_argument("--rate", type=float, default=.75, help="Adam learning rate in raw engine units (default .75)")
     p.add_argument("--l2", type=float, default=1e-5, help="coefficient on sum of squared weight changes")
@@ -380,15 +443,23 @@ def main():
             0 <= args.strong_share <= 1 and 0 < args.l2 <= 1 and (args.k is None or 0 < args.k <= 10) and
             (args.bootstrap == 0 or 100 <= args.bootstrap <= 10000) and args.seed >= 0):
         p.error("invalid epoch count, bound, rate, L2, source mix, K, bootstrap size or seed")
+    if args.sealed_dataset_sha256 is not None and (not args.validation_only or not valid_sha(args.sealed_dataset_sha256)):
+        p.error("--sealed-dataset-sha256 needs --validation-only and a lowercase SHA256 hex digest")
     try:
-        schema, splits = load(args)
+        if args.validation_only:
+            if args.out_dir.exists() and any(args.out_dir.iterdir()):
+                raise ValueError("development export requires a fresh output directory")
+            before = input_hashes(args)
+            roster = roster_sha(args.dataset)
+        schema, splits = load(args, ("train","validation") if args.validation_only else SPLITS)
         default = schema_info(schema)
         k = calibrate(splits["train"], args.strong_share) if args.k is None else args.k
         d, epoch, history, last = optimize(splits["train"], splits["validation"], default, k, args)
         rounded = round_weights(default, d)
-        provenance = {field + "_sha256": file_sha(getattr(args, field)) for field in
-                      ("dataset", "trace_bin", "traces", "schema") if getattr(args, field)}
-        schema_digest = hashlib.sha256(json.dumps(schema, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        provenance = input_hashes(args)
+        if args.validation_only and before != provenance:
+            raise ValueError("dataset or trace input changed during development")
+        schema_digest = schema_sha(schema)
         report = {"version": 1, "target": "final White game score", "metric": "game-balanced expected-score Brier",
                   "k": k, "k_source": "baseline train grid" if args.k is None else "fixed by caller",
                   "chosen_epoch": epoch, "selection": "minimum exact rounded mixed validation Brier; earliest tie",
@@ -422,6 +493,20 @@ def main():
             elif header.exists():
                 raise ValueError("no nonzero fixed-epoch header this run; choose a fresh output directory")
             (out/"diagnostic_last_epoch.json").write_text(json.dumps(diagnostic, indent=2, allow_nan=False)+"\n")
+        if args.validation_only:
+            lock = {"version":1, "purpose":"frozen integer model for test-only evaluation",
+                    "dataset_sha256":args.sealed_dataset_sha256 or provenance["dataset_sha256"],
+                    "roster_sha256_without_test_labels":roster,
+                    "development_dataset_sha256":provenance["dataset_sha256"],
+                    "trace_inputs":{k:v for k,v in provenance.items() if k!="dataset_sha256"},
+                    "schema_sha256":schema_digest,"weights_sha256":file_sha(out/"weights.json"),
+                    "development_report_sha256":file_sha(out/"report.json"),"integer_header_sha256":file_sha(out/"candidate.h"),
+                    "k":k,"strong_share":args.strong_share,"bootstrap":args.bootstrap,"seed":args.seed,
+                    "selected_epoch":epoch,"max_delta":args.max_delta}
+            lock_path = out/"model.lock.json"
+            with lock_path.open("x") as f:
+                json.dump(lock,f,indent=2,sort_keys=True,allow_nan=False); f.write("\n")
+            print(f"development only; freeze chosen model.lock.json SHA256={file_sha(lock_path)} before final scoring")
         print(f"epoch={epoch} K={k:g} changed={report['changed_integer_weights']} report={out/'report.json'}")
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as err:
         p.exit(2, f"train: {err}\n")

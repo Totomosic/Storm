@@ -67,3 +67,36 @@ If no previous corpus exists, use `--no-prior-corpus` explicitly. With previous 
 ### Source-regime audit
 
 A game-count or row-count balance across sources can conceal radically different opening biases. The optional SQLite `source_coverage.py` sidecar reconstructs the same game IDs from the original legal move sequences in hash-verified PGNs, joins only by game ID, and summarizes the published rows by run and book. It does not replace source validation or train a model. See `source_coverage.py --help` for import and report options. On the six-figure checkpoint, one strong run's 253 test games were 136 White wins / 116 draws / **1** Black win; the second's 823 were 264 / 414 / **145**. A supplementary whole-regime holdout should be defined prospectively, rather than treating such different books as interchangeable.
+
+### Freeze partitions before comparing models
+
+The group splitter builds *connected components*: a newly seen game can establish that two earlier book-root aliases were the same opening. The component identifier can change, changing the seed-hashed split of **already seen** games. A position seen across the resulting splits is removed, not moved into both. Deterministic sampling therefore does not mean partitions are append-only.
+
+Use this outcome-blind comparison on actual, immutable files from two independent audits:
+
+```sh
+python Scripts/texel/compare_snapshots.py \
+  --old old/dataset.jsonl --old-audit old-audit.json \
+  --new final/dataset.jsonl --new-audit final-audit.json --out membership-changes.json
+```
+
+It reports original × new split counts, removed/added normalized positions and contributing games, changed component IDs, and changed representative game IDs after dedup. No labels or predictions enter this comparison. Between the 58,790 and 153,322 position checkpoints, 64 prior positions disappeared, 23 surviving positions changed representative games, and **zero** surviving rows or games changed split. That result is specific to these two checkpoints; compare the final pair too. Never score an interim model on provisional test partitions, then call the final partition an independent holdout.
+
+Before fitting: freeze the final dataset + opening-keys hashes, member assignments, source manifests, extractor/engine hashes, separate match plan and validation-only development config. Pin them outside the fitting output folder. Perform model or hyperparameter selection on train and validation only. Freeze the selected **rounded** weights, logistic slope and source-mix settings before generating a test report. If a previously held-out game/position enters a future training plan, that test is spent: discard bridging training groups, reserve a fresh whole-book cohort, or explicitly mark the comparison exploratory. An auxiliary book holdout must exclude known overlapping opening groups from **both sources** in its training and validation, not merely omit one PGN file.
+
+Use the explicit two-step CLI rather than the pilot's all-in-one reporting command when choosing a model on a larger dataset. Run development on a final frozen corpus, or on a copy with only test outcomes redacted and the original audited dataset SHA passed via `--sealed-dataset-sha256`. Test rows are not sent to the native tracing process during development; they cannot affect calibration, optimization or selection. Do **not** use intermediate corpora in this example.
+
+```sh
+D=Scripts/texel
+python "$D/train.py" --validation-only --dataset snapshot-final/dataset.jsonl \
+  --trace-bin bin/texel/trace --out-dir frozen-fit --strong-share .5 --epochs 30 \
+  --rate .75 --l2 1e-5 --max-delta 32 --seed 20261222
+sha256sum frozen-fit/model.lock.json
+# Save the chosen hash in the experiment record *before* enabling the sealed test.
+# Set CHOSEN_LOCK_SHA to that previously recorded literal, not a dynamic recomputation.
+python "$D/score_frozen.py" --dataset snapshot-final/dataset.jsonl --trace-bin bin/texel/trace \
+  --weights frozen-fit/weights.json --lock frozen-fit/model.lock.json \
+  --lock-sha256 "$CHOSEN_LOCK_SHA" --out sealed-test-report.json
+```
+
+Only the second command reads test outcomes for predictive scoring; it checks hashes, K, source weights, feature schema, rounded candidate and test roster without refitting. It refuses to overwrite a prior report. A poor final result is a negative result, not an invitation to try a new hyperparameter against the same test set. A future confirmatory test needs a new untouched reserve.
