@@ -3,7 +3,7 @@
   "info": {
     "title": "Storm Lab",
     "version": "1.0.0",
-    "description": "Authenticated, single-worker Storm commit comparisons. Prefix paths with the installation base (e.g. /storm-lab)."
+    "description": "Authenticated, single-worker Storm commit and pull request comparisons. Prefix paths with the installation base (e.g. /storm-lab)."
   },
   "servers": [
     {
@@ -26,9 +26,6 @@
       "JobRequest": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "candidate"
-        ],
         "properties": {
           "candidate": {
             "type": "string",
@@ -76,6 +73,172 @@
             "minimum": 40,
             "maximum": 400,
             "default": 240
+          },
+          "pr_number": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Supported open PR number from listPulls."
+          },
+          "expected_head_sha": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{40}$",
+            "description": "Full observed PR head SHA. Stale selections are rejected; refresh and review before retrying."
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "candidate"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "pr_number"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_head_sha"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "pr_number",
+              "expected_head_sha"
+            ],
+            "not": {
+              "required": [
+                "candidate"
+              ]
+            }
+          }
+        ]
+      },
+      "Pull": {
+        "type": "object",
+        "required": [
+          "number",
+          "title",
+          "url",
+          "head_sha",
+          "base_ref",
+          "draft",
+          "supported",
+          "reason"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "head_sha": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{40}$",
+            "nullable": true
+          },
+          "base_ref": {
+            "type": "string"
+          },
+          "draft": {
+            "type": "boolean"
+          },
+          "supported": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "base_sha": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^[0-9a-fA-F]{40}$"
+          },
+          "head_repo": {
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ]
+          }
+        }
+      },
+      "PullList": {
+        "type": "object",
+        "required": [
+          "pulls",
+          "comments_configured"
+        ],
+        "properties": {
+          "pulls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Pull"
+            }
+          },
+          "comments_configured": {
+            "type": "boolean",
+            "description": "Whether the lab is configured with GitHub comment credentials; PR submission requires this but delivery is not guaranteed."
+          }
+        }
+      },
+      "CommentDelivery": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "Job": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "pr": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Pull"
+              }
+            ]
+          },
+          "comments": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "start": {
+                "$ref": "#/components/schemas/CommentDelivery"
+              },
+              "final": {
+                "$ref": "#/components/schemas/CommentDelivery"
+              }
+            }
           }
         }
       }
@@ -88,7 +251,22 @@
         "summary": "List newest-first jobs",
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jobs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Job"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or invalid bearer credential"
@@ -100,16 +278,29 @@
       },
       "post": {
         "operationId": "submitJob",
-        "summary": "Queue candidate versus latest origin/codex",
+        "summary": "Queue a trusted candidate commit or reviewed PR head versus latest origin/codex",
         "responses": {
           "201": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or invalid bearer credential"
           },
           "default": {
             "description": "JSON error object with error message"
+          },
+          "503": {
+            "description": "PR comments not configured or service stopping"
+          },
+          "409": {
+            "description": "PR head changed or PR is no longer eligible"
           }
         },
         "requestBody": {
@@ -130,7 +321,14 @@
         "summary": "Get status, resolved builds, progress, results and artifact names",
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or invalid bearer credential"
@@ -256,6 +454,30 @@
         "responses": {
           "200": {
             "description": "Success"
+          },
+          "401": {
+            "description": "Missing or invalid bearer credential"
+          },
+          "default": {
+            "description": "JSON error object with error message"
+          }
+        }
+      }
+    },
+    "/api/v1/pulls": {
+      "get": {
+        "operationId": "listPulls",
+        "summary": "List open Storm PRs, head hashes, support status and comment configuration",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PullList"
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or invalid bearer credential"

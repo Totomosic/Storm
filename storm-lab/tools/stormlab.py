@@ -28,13 +28,22 @@ def main():
  a.add_argument('--url',default=os.environ.get('STORM_LAB_URL','http://127.0.0.1:8788/'))
  a.add_argument('--token-file',default=os.environ.get('STORM_LAB_TOKEN_FILE','/etc/storm-lab/token'))
  s=a.add_subparsers(dest='action',required=True)
- for key in ('list','suites','schema'):s.add_parser(key)
- start=s.add_parser('run');start.add_argument('candidate');start.add_argument('--suite',choices=['standard','imbalanced'],default='standard')
+ for key in ('list','suites','schema','pulls'):s.add_parser(key)
+ start=s.add_parser('run');selector=start.add_mutually_exclusive_group(required=True)
+ selector.add_argument('candidate',nargs='?',help='Trusted commit SHA or prefix')
+ selector.add_argument('--pr',type=int,help='Open pull request number from pulls')
+ start.add_argument('--expected-head-sha',help='Full head SHA observed in pulls (required with --pr)');start.add_argument('--suite',choices=['standard','imbalanced'],default='standard')
  start.add_argument('--times',nargs='+',type=int,default=[100,500,1000]);start.add_argument('--pairs',type=int,default=4);start.add_argument('--seed',type=int,default=42);start.add_argument('--max-plies',type=int,default=240);start.add_argument('--wait',action='store_true')
  for name in ('show','watch','cancel','download'):
   sel=s.add_parser(name);sel.add_argument('job')
   if name=='download':sel.add_argument('name',choices=['build.log','matches.pgn','results.json']);sel.add_argument('dest',type=pathlib.Path)
  c=a.parse_args()
+ if c.action=='run':
+  if c.pr is not None:
+   if c.pr<=0:a.error('--pr must be a positive integer')
+   if not c.expected_head_sha or not re.fullmatch('[a-fA-F0-9]{40}',c.expected_head_sha):
+    a.error('--pr requires a full 40-digit --expected-head-sha from pulls')
+  elif c.expected_head_sha is not None:a.error('--expected-head-sha requires --pr')
  class Strict(urllib.request.HTTPRedirectHandler):
   def redirect_request(self,*a):raise ValueError('Refusing redirect carrying a credential; use the canonical URL.')
  opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),Strict)
@@ -48,9 +57,10 @@ def main():
   with opener.open(req,timeout=30) as resp:b=resp.read()
   return b if raw else json.loads(b)
  show=lambda v:print(json.dumps(v,indent=2,ensure_ascii=False),flush=True)
- if c.action in ('list','suites','schema'):show(request({'list':'jobs','suites':'suites','schema':'schema'}[c.action]));return 0
+ if c.action in ('list','suites','schema','pulls'):show(request({'list':'jobs','suites':'suites','schema':'schema','pulls':'pulls'}[c.action]));return 0
  if c.action=='run':
-  job=request('jobs',dict(candidate=c.candidate,suite=c.suite,times_ms=c.times,pairs=c.pairs,seed=c.seed,max_plies=c.max_plies))
+  selector={'pr_number':c.pr,'expected_head_sha':c.expected_head_sha} if c.pr is not None else {'candidate':c.candidate}
+  job=request('jobs',dict(**selector,suite=c.suite,times_ms=c.times,pairs=c.pairs,seed=c.seed,max_plies=c.max_plies))
   if not c.wait:show(job);return 0
   print('Job '+job['id'],file=sys.stderr);c.job=job['id'];c.action='watch'
  if not re.fullmatch('[a-f0-9]{32}',c.job):raise ValueError('Invalid job ID.')

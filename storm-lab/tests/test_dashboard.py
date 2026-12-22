@@ -17,6 +17,13 @@ PREFIX='/storm-lab/'
 TOKEN='ui-test-token'
 job = None
 posted = []
+pulls_error = False
+comments_configured = False
+pull_head = 'c'*40
+pulls = [
+    {'number':7,'title':'<img src=x onerror=alert(1)> Safe title','url':'https://github.com/Totomosic/Storm/pull/7','head_sha':pull_head,'base_ref':'codex','draft':False,'supported':True,'reason':None},
+    {'number':8,'title':'Fork PR','url':'javascript:alert(1)','head_sha':'d'*40,'base_ref':'codex','draft':False,'supported':False,'reason':'Fork unsupported'},
+]
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
     def send_content(self,status,data,content_type='application/json'):
@@ -44,8 +51,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_content(401,{'error':'Unauthorized'});return
         if p=='api/v1/suites':
             self.send_content(200,{'suites':[{'id':'standard','name':'Standard','count':128},{'id':'imbalanced','name':'Imbalanced','count':20}]})
+        elif p=='api/v1/pulls':
+            if pulls_error:self.send_content(502,{'error':'GitHub unavailable'})
+            else:self.send_content(200,{'pulls':pulls,'comments_configured':comments_configured})
         elif p=='api/v1/jobs':
-            self.send_content(200,{'jobs':[job] if job else []})
+            self.send_content(200,{'jobs':[{k:v for k,v in job.items() if k not in ('results','artifacts')}] if job else []})
         elif p=='api/v1/jobs/test-job':
             self.send_content(200,job)
         elif p=='api/v1/jobs/test-job/artifacts/games.pgn':
@@ -58,7 +68,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_content(401,{'error':'Unauthorized'});return
         if p=='api/v1/jobs':
             cfg=json.loads(self.rfile.read(int(self.headers['Content-Length'])));posted.append(cfg)
+            if 'pr_number' in cfg and cfg['expected_head_sha']!=pulls[0]['head_sha']:
+                self.send_content(409,{'error':'PR head changed. Refresh and review.'});return
             job={'id':'test-job','status':'running','created_at':'2026-12-22T11:50:00Z','config':cfg,'metadata':{'baseline_sha':'b'*40,'candidate_sha':'a'*40},'progress':{'completed_games':2,'total_games':4,'message':'Running pair 2'},'results':{'selected_openings':[{'id':'test-opening','name':'Exchange for initiative','tags':['material imbalance'],'notes':'White holds the initiative.'}],'controls':[{'time_ms':100,'completed_games':2,'planned_games':2,'wins':1,'draws':1,'losses':0,'unfinished':0,'score_pct':75,'paired_ci95_pct':[75,75],'complete_pairs':1,'baseline_nps':180000,'candidate_nps':171000,'nps_change_pct':-5},{'time_ms':200,'completed_games':0,'planned_games':2,'wins':0,'draws':0,'losses':0,'unfinished':0,'score_pct':None}],'benchmark':{'nodes':100000,'roots':4,'planned_roots':4,'baseline_nps':500000,'candidate_nps':520000,'nps_change_pct':4}},'artifacts':['games.pgn']}
+            if 'pr_number' in cfg:
+                job['pr']=dict(pulls[0]);job['comments']={'start':{'state':'sent','id':123},'final':{'state':'failed','error':'Delivery not confirmed'}}
+                job['status']='completed';job['progress']['capped_games']=2;job['results']['controls'][1]['unfinished']=2
             self.send_content(201,job)
         elif p=='api/v1/jobs/test-job/cancel':
             assert self.headers.get('Content-Type')=='application/json'
@@ -67,6 +82,7 @@ class Handler(BaseHTTPRequestHandler):
         else:self.send_content(404,{'error':'Not found'})
 
 def main():
+    global pulls_error, comments_configured
     from playwright.sync_api import sync_playwright
     import shutil, os
     server=ThreadingHTTPServer(('127.0.0.1',0),Handler);Thread(target=server.serve_forever,daemon=True).start()
@@ -118,10 +134,48 @@ def main():
             page.get_by_role('button',name='Cancel experiment').click()
             page.locator('#detail .badge').get_by_text('cancelled',exact=True).wait_for()
             assert page.get_by_role('button',name='Cancel experiment').count()==0
+            # PR mode with unsupported entries, stale head rejection and unavailable GitHub.
+            page.get_by_role('radio',name='Pull request').check()
+            page.get_by_text('GitHub comment credentials are not configured.',exact=False).wait_for()
+            assert page.locator('#candidate').is_disabled()
+            assert page.locator('#pull option[value="8"]').is_disabled()
+            assert page.locator('#submit').is_disabled()
+            page.locator('#pull').select_option('7')
+            assert page.locator('#pr-hint').inner_text().startswith('Head '+'c'*40)
+            assert page.locator('#submit').is_disabled()
+            page.get_by_role('radio',name='Commit SHA').check()
+            assert not page.locator('#submit').is_disabled()
+            comments_configured=True
+            page.get_by_role('radio',name='Pull request').check()
+            page.get_by_text('Submitting this PR experiment posts its configuration',exact=False).wait_for()
+            assert not page.locator('#submit').is_disabled()
+            pulls[0]['head_sha']='e'*40
+            page.locator('#submit').click()
+            page.get_by_text('PR head changed. Refresh and review.',exact=True).wait_for()
+            assert page.locator('#submit').is_disabled()
+            pulls_error=True
+            page.get_by_role('button',name='Refresh PRs').click()
+            page.get_by_text('Could not refresh PRs: GitHub unavailable.',exact=False).wait_for()
+            assert page.locator('#submit').is_disabled()
+            pulls_error=False
+            page.get_by_role('button',name='Refresh PRs').click()
+            page.get_by_text("The selected PR's head has changed.",exact=False).wait_for()
+            assert page.locator('#pull').input_value()==''
+            page.locator('#pull').select_option('7')
+            page.locator('#submit').click()
+            page.locator('#detail .badge').get_by_text('Finished · 2 capped games').wait_for()
+            page.locator('#jobs-list .badge').get_by_text('Finished · 2 capped games').wait_for()
+            assert posted[-1]=={'pr_number':7,'expected_head_sha':'e'*40,'suite':'imbalanced','times_ms':[100,200],'pairs':1,'seed':42,'max_plies':240}
+            assert page.locator('#detail h3 img').count()==0
+            assert page.get_by_role('link',name='View PR #7 on GitHub').get_attribute('href')==pulls[0]['url']
+            page.get_by_text('Start comment:',exact=False).wait_for()
+            page.get_by_text('Delivery not confirmed',exact=False).wait_for()
+            page.get_by_role('radio',name='Commit SHA').check()
+            assert not page.locator('#candidate').is_disabled()
             page.get_by_role('button',name='Disconnect').click()
             assert not page.locator('#workspace').is_visible()
             assert not errors, errors
             browser.close()
-            print('PASS: prefixed routing, API auth, invalid/valid form, game count, results, download, responsive layout, cancellation, logout.')
+            print('PASS: prefixed routing, API auth, invalid/valid form, game count, results, download, responsive layout, cancellation, PR discovery/stale SHA/retry, comments, capped status, logout.')
     finally:server.shutdown()
 if __name__=='__main__':main()

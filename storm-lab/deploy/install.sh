@@ -26,7 +26,7 @@ fi
 if systemctl is-active --quiet storm-lab.service; then
   systemctl stop storm-lab.service
 fi
-for f in server.py lab_build.py lab_exec.py lab_matches.py openapi.json openings.json imbalanced.json; do
+for f in server.py lab_github.py lab_reports.py lab_build.py lab_exec.py lab_matches.py openapi.json openings.json imbalanced.json; do
   test -f "$src/$f"
   install -m 0644 "$src/$f" "/opt/storm-lab/$f"
 done

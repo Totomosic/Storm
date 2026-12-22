@@ -76,6 +76,24 @@ class BuildTests(unittest.TestCase):
                 with self.assertRaisesRegex(b.BuildError,'invalid'):
                     b._compile(cache,'a'*40,cache,'compiler','deps',lambda x:None,lambda:False)
 
+    def test_ancestry_from_real_commit_graph(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd=Path(tmp)
+            def git(*args):
+                return subprocess.check_output(["git","-c","user.name=Storm Lab","-c","user.email=fixture@example.invalid",*args],cwd=cwd,stderr=subprocess.DEVNULL,text=True).strip()
+            git("init");git("commit","--allow-empty","-m","root")
+            root=git("rev-parse","HEAD")
+            git("commit","--allow-empty","-m","baseline")
+            base=git("rev-parse","HEAD")
+            git("commit","--allow-empty","-m","includes baseline")
+            child=git("rev-parse","HEAD")
+            git("checkout","--detach",root);git("commit","--allow-empty","-m","diverged")
+            diverged=git("rev-parse","HEAD")
+            self.assertTrue(b._includes_baseline(cwd/".git",base,child,lambda:False))
+            self.assertFalse(b._includes_baseline(cwd/".git",base,diverged,lambda:False))
+            with self.assertRaises(b.BuildError):
+                b._includes_baseline(cwd/".git",base,"0"*40,lambda:False)
+
     def test_reachable_resolution_rejects_dangling_cached_commit(self):
         with tempfile.TemporaryDirectory() as t:
             db=Path(t)

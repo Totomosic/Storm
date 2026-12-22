@@ -26,9 +26,18 @@
 <section class="panel experiment">
 <div class="section-heading"><div><div class="eyebrow">01 / CONFIGURE</div><h2>New experiment</h2></div><span class="pill">Classical</span></div>
 <form id="experiment-form">
+<fieldset class="mode-picker"><legend>Candidate source</legend>
+<div class="mode-options"><label><input type="radio" name="mode" value="commit" checked> Commit SHA</label><label><input type="radio" name="mode" value="pr"> Pull request</label></div></fieldset>
+<div id="commit-picker">
 <label for="candidate">Candidate commit</label>
 <input id="candidate" name="candidate" type="text" placeholder="e.g. 9d1a9c2" required minlength="7" maxlength="40" pattern="[0-9a-fA-F]{7,40}" autocapitalize="off" spellcheck="false" autocomplete="off">
 <p class="hint">Commit hash from the Storm repository. Baseline: latest <code>origin/codex</code> resolved at job start.</p>
+</div>
+<div id="pr-picker" hidden>
+<div class="pr-heading"><label for="pull">Open pull request</label><button id="refresh-pulls" type="button" class="quiet">Refresh PRs</button></div>
+<select id="pull" name="pull" disabled required aria-describedby="pr-hint pr-comments"></select>
+<p class="hint" id="pr-hint" role="status"></p><p class="hint" id="pr-comments"></p>
+</div>
 <div class="suite-picker"><label for="suite">Opening suite</label>
 <select id="suite" name="suite"><option value="standard" selected>Standard — ordinary openings</option><option value="imbalanced">Imbalanced — curated asymmetric positions</option></select>
 <p class="hint" id="suite-hint">Ordinary seeded openings, used to compare general playing strength.</p></div>

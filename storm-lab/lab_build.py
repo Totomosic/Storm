@@ -330,6 +330,19 @@ def _compile(repo, revision, cache, compiler, dep, log, cancelled):
         return final/"storm", dict(metadata,cached=False)
 
 
+def _includes_baseline(repo, baseline, head, cancelled):
+    # Does this exact tested tree already incorporate the exact target tip?
+    # A branch can be reachable from origin while still diverging from codex.
+    try:
+        _git(repo, ["merge-base", "--is-ancestor", baseline, head], cancelled)
+        return True
+    except BuildError as exc:
+        cancelled_check(cancelled)
+        if str(exc).startswith("Build operation failed (exit 1):"):
+            return False
+        raise
+
+
 def resolve_builds(data_dir, candidate, log, cancelled, on_resolved):
     data_dir=Path(data_dir).resolve()
     data_dir.mkdir(mode=0o700,parents=True,exist_ok=True)
@@ -347,9 +360,10 @@ def resolve_builds(data_dir, candidate, log, cancelled, on_resolved):
                 time.sleep(.2)
         repo=data_dir/"storm.git"
         baseline,resolved=_resolve(repo,candidate,cancelled,log)
-        on_resolved(dict(baseline={"sha":baseline},candidate={"sha":resolved},recipe=RECIPE))
+        includes_base=_includes_baseline(repo,baseline,resolved,cancelled)
+        on_resolved(dict(includes_tested_baseline=includes_base,baseline={"sha":baseline},candidate={"sha":resolved},recipe=RECIPE))
         compiler=_process([COMPILER,"--version"],cancelled).splitlines()[0]
         dep=_dependency_digest()
         base,bm=_compile(repo,baseline,cache,compiler,dep,log,cancelled)
         cand,cm=_compile(repo,resolved,cache,compiler,dep,log,cancelled)
-        return base,cand,dict(baseline=bm,candidate=cm,recipe=RECIPE)
+        return base,cand,dict(includes_tested_baseline=includes_base,baseline=bm,candidate=cm,recipe=RECIPE)

@@ -58,4 +58,15 @@ class HTTP(unittest.TestCase):
         v=self.job();self.gate.set();self.wait(v['id'],'completed')
         self.web.shutdown();self.lab.close()
         self.lab=Lab(self.tmp.name,self.token,min_free=0);self.assertEqual(self.lab.get(v['id'])['status'],'completed')
+    def test_existing_completed_history_recovers_cap_count_without_rescoring(self):
+        v=self.job();self.gate.set();self.wait(v['id'],'completed')
+        path=self.lab.jobs/v['id']/'results.json'
+        path.write_text(json.dumps({'status':'complete','controls':[{'unfinished':2}]}))
+        self.lab._put(v['id'],progress={'message':'Run complete.'})
+        self.web.shutdown();self.lab.close()
+        self.lab=Lab(self.tmp.name,self.token,min_free=0)
+        old=self.lab.list()[0]
+        self.assertEqual(old['status'],'completed')
+        self.assertEqual(old['progress']['capped_games'],2)
+        self.assertNotIn('results',old)
 if __name__=='__main__':unittest.main()

@@ -44,3 +44,50 @@ service is stopped. Never delete active job data. Root owns the app; only the
 lab service may write its DB/artifacts. Do not run a service job as root.
 Commits must be trusted reviewed published source; the sandbox is defense
 in depth, not a promise against kernel escape.
+
+## GitHub PR comment credential
+
+Commit mode needs only the existing private Lab API bearer at
+`/etc/storm-lab/token`. PR mode also needs a GitHub credential, owned by the
+GitHub account that should post the comments. In GitHub's fine-grained
+personal access token settings, select **only** the `Totomosic/Storm`
+repository, grant **Pull requests: Read and write** (with the automatically
+required read-only Metadata permission), and set a suitable expiry. Do not
+grant Contents write, administration, merge or broader repository access.
+The token itself is never passed to the browser, CLI, build, or engine.
+
+Install or rotate the credential as an administrator, using a private
+terminal and editor, never by pasting it into chat, a command argument,
+a shell command, a URL or a log. One safe procedure is:
+
+```sh
+# Wait for active PR jobs/comment delivery to settle before rotating.
+sudo install -o root -g root -m 0600 /dev/null /etc/storm-lab/github-token.new
+sudoedit /etc/storm-lab/github-token.new
+# Enter only the new token in the editor, save, and close.
+sudo chown root:storm-lab /etc/storm-lab/github-token.new
+sudo chmod 0440 /etc/storm-lab/github-token.new
+sudo mv -fT /etc/storm-lab/github-token.new /etc/storm-lab/github-token
+sudo stat -c '%U:%G %a' /etc/storm-lab/github-token
+```
+
+Expected ownership/mode: `root:storm-lab 440`. The GitHub client reads the
+token from this fixed file as needed, so a routine atomic rotation does
+not require restarting the worker. If a restart is necessary for another
+reason, let active jobs finish first; interrupted runs retain partial
+results. In the dashboard or using `stormlab.py pulls`, verify PR discovery
+and that `comments_configured` is true; this confirms configuration, not
+effective write permission. Successful comment delivery is recorded by
+the next explicitly authorized PR experiment. Do not post a test comment
+without authorization. Revoke the superseded token in GitHub after the
+replacement is verified. If the token is absent or invalid, commit mode
+remains available; explicit PR submission cannot proceed without a
+configured/verified commenting identity.
+
+PR mode is opt-in for each run. Its start and final comments are visible
+on the public PR and contain requested/resolved commits, run configuration,
+job identity, status and structured numerical evidence. The service
+attempts one comment for each phase with bounded retries and tracks
+delivery state, comment IDs and errors. It does not auto-merge PRs or post
+private logs or credentials. Only the fixed public repository is supported,
+and fork PRs or PRs targeting another base branch cannot trigger builds.
