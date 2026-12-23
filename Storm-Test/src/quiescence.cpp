@@ -10,6 +10,166 @@ namespace Storm
 {
     struct TerminalSearchTestAccess
     {
+        // Exercise the real cached cutoff, not the score helper in isolation.
+        static void CheckCachedHistory(Position p, Move candidate, EntryBound bound, int expectedDelta)
+        {
+            Search s;
+            s.GetTranspositionTable().SetSize(1024 * 1024);
+            s.SetLogging(false);
+            s.InitTimeManagement(p);
+            s.CreateAndInitializeThreads(p, 1);
+            auto& t = s.m_Threads.front();
+            auto* f = t.Stack + Search::Thread::StackOffset;
+            // Model a just-played ...Kg8-h8 in the same parent context.
+            const Move previous = CreateMove(g8,h8);
+            (f - 1)->CurrentMove = previous;
+            f->Ply = 1;
+            f->PreviousArrival = BLACK_KING;
+            if (candidate != MOVE_NONE)
+            {
+                REQUIRE(p.IsPseudoLegal(candidate));
+                REQUIRE(p.IsLegal(candidate));
+            }
+            const ZobristHash key = p.GetTranspositionHash();
+            bool hit;
+            auto* e = s.GetTranspositionTable().GetEntry(key, hit);
+            REQUIRE_FALSE(hit);
+            e->Update(key, candidate, 3, bound, -32, Evaluate(p));
+            const auto result = s.AlphaBetaSearch<false>(&t, f, 3,
+                    bound == BOUND_UPPER ? -32 : -33,
+                    bound == BOUND_UPPER ? -31 : -32, true);
+            REQUIRE(result == -32);
+            REQUIRE(t.Nodes.load() == 0); // prove this is the cached branch
+            const auto from = GetFromSquare(candidate), to = GetToSquare(candidate);
+            const int slot = p.GetPieceOnSquare(from) * SQUARE_MAX + to;
+            CHECK(t.Tables.History[p.ColorToMove][from][to] == expectedDelta);
+            CHECK(t.Tables.CounterMoveHistory[BLACK_KING][h8][slot] == expectedDelta);
+            const Move killer = expectedDelta > 0 ? candidate : MOVE_NONE;
+            CHECK(f->Killers[0] == killer);
+            CHECK(t.Tables.CounterMoves[g8][h8] == killer);
+        }
+
+        static void CheckSearchedQuietCutoff()
+        {
+            Search s;
+            Position p = CreateStartingPosition();
+            s.GetTranspositionTable().SetSize(1024 * 1024);
+            s.SetLogging(false);
+            s.InitTimeManagement(p);
+            s.CreateAndInitializeThreads(p, 1);
+            auto& t = s.m_Threads.front();
+            auto* f = t.Stack + Search::Thread::StackOffset;
+            const Move missed = CreateMove(d2,d3), winner = CreateMove(g1,f3), untouched = CreateMove(b1,c3);
+            f->Killers[0] = missed;
+            f->Killers[1] = winner;
+            // Deterministic qsearch leaves make the *second* searched quiet win,
+            // independently of future evaluation tuning. The parent is not cached.
+            for (const auto pair : {std::make_pair(missed,1), std::make_pair(winner,-1)})
+            {
+                Position child = p;
+                UndoInfo u{};
+                child.ApplyMove(pair.first,&u);
+                const auto key = child.GetTranspositionHash();
+                bool found;
+                auto* e = s.GetTranspositionTable().GetEntry(key,found);
+                REQUIRE_FALSE(found);
+                e->Update(key,CreateMove(e7,e5),0,BOUND_EXACT,pair.second,Evaluate(child));
+            }
+            const auto result = s.AlphaBetaSearch<false>(&t,f,1,-1,0,true);
+            REQUIRE(result == 1);
+            REQUIRE(t.Nodes.load() == 2);
+            CHECK(t.Tables.History[COLOR_WHITE][d2][d3] == -GetHistoryValue(1));
+            CHECK(t.Tables.History[COLOR_WHITE][g1][f3] == GetHistoryValue(1));
+            CHECK(t.Tables.History[COLOR_WHITE][b1][c3] == 0);
+            CHECK(f->Killers[0] == winner);
+            CHECK(f->Killers[1] == missed);
+        }
+
+        // Exercise the real history-pruning decision at a non-root PV node.
+        // The mover has only a king, so shallow SEE cannot discard an evasion;
+        // PV and check each independently exclude late-move pruning.
+        static int EvasionsSearched(int16_t continuation)
+        {
+            Search s;
+            Position p = CreatePositionFromFEN("4r3/8/8/8/8/2k5/8/4K3 w - - 1 2");
+            REQUIRE(p.InCheck());
+            REQUIRE(p.GetNonPawnMaterial(COLOR_WHITE) == 0);
+            REQUIRE(GetLegalMoves(p).size() == 3);
+            s.GetTranspositionTable().SetSize(1024 * 1024);
+            s.SetLogging(false);
+            s.m_Limits.Infinite = true;
+            s.InitTimeManagement(p);
+            s.CreateAndInitializeThreads(p, 1);
+            auto& t = s.m_Threads.front();
+            auto* f = t.Stack + Search::Thread::StackOffset;
+            f->Ply = 1;
+            f->ExtensionsLeft = 0;
+            (f - 1)->CurrentMove = CreateMove(a8,e8);
+            f->PreviousArrival = BLACK_ROOK;
+            f->Killers[0] = CreateMove(e1,d1);
+            f->Killers[1] = CreateMove(e1,f1);
+            const Move last = CreateMove(e1,f2);
+            int16_t* rows[MaxCmhPly];
+            SetCounterMoveHistoryPointer(rows, f, &t.Tables.CounterMoveHistory, f->Ply);
+            REQUIRE(rows[0] != nullptr);
+            REQUIRE(rows[1] == nullptr);
+            rows[0][WHITE_KING * SQUARE_MAX + f2] = continuation;
+
+            MoveSelector<ALL_MOVES> selector(p, f, MOVE_NONE, MOVE_NONE, f->Killers, &t.Tables);
+            std::vector<Move> ordered;
+            for (Move m; (m = selector.GetNextMove()) != MOVE_NONE;)
+                if (p.IsLegal(m))
+                    ordered.push_back(m);
+            REQUIRE(ordered.size() == 3);
+            REQUIRE(ordered[2] == last);
+
+            const auto value = s.AlphaBetaSearch<true>(&t, f, 3, -VALUE_MATE, VALUE_MATE, false);
+            REQUIRE(value != VALUE_NONE);
+            return f->MoveCount;
+        }
+
+        static void CheckHistoryLifecycle()
+        {
+            Search s;
+            Position p = CreateStartingPosition();
+            const Move previous = CreateMove(d7,d5), a = CreateMove(g1,f3), b = CreateMove(b1,c3);
+            s.CreateAndInitializeThreads(p, 2);
+            auto& t = s.m_Threads[0];
+            auto& other = s.m_Threads[1];
+            auto* f = t.Stack + Search::Thread::StackOffset;
+            (f - 1)->CurrentMove = previous;
+            s.UpdateQuietStats(&t, f, a);
+            s.UpdateQuietStats(&t, f, b);
+            s.UpdateQuietStats(&t, f, b);
+            CHECK(f->Killers[0] == b);
+            CHECK(f->Killers[1] == a);
+            CHECK(t.Tables.CounterMoves[d7][d5] == b);
+            CHECK(other.Tables.CounterMoves[d7][d5] == MOVE_NONE);
+            int16_t* cmh[MaxCmhPly] = {t.Tables.CounterMoveHistory[BLACK_PAWN][d5], nullptr};
+            AddToHistory(p,f,cmh,&t.Tables,b,1024);
+            const int slot = WHITE_KNIGHT * SQUARE_MAX + c3;
+            CHECK(other.Tables.History[COLOR_WHITE][b1][c3] == 0);
+            CHECK(other.Tables.CounterMoveHistory[BLACK_PAWN][d5][slot] == 0);
+            s.CreateAndInitializeThreads(p,2);
+            CHECK(f->Killers[0] == MOVE_NONE);
+            CHECK(f->Killers[1] == MOVE_NONE);
+            CHECK(t.Tables.CounterMoves[d7][d5] == b);
+            CHECK(t.Tables.History[COLOR_WHITE][b1][c3] == 1024);
+            CHECK(t.Tables.CounterMoveHistory[BLACK_PAWN][d5][slot] == 1024);
+            s.Reset();
+            CHECK(t.Tables.CounterMoves[d7][d5] == MOVE_NONE);
+            CHECK(t.Tables.History[COLOR_WHITE][b1][c3] == 0);
+            CHECK(t.Tables.CounterMoveHistory[BLACK_PAWN][d5][slot] == 0);
+        }
+
+        static bool PlayedDraw(Search& s, Position p)
+        {
+            s.CreateAndInitializeThreads(p, 1);
+            auto* root = s.m_Threads.front().Stack + Search::Thread::StackOffset;
+            root->PositionHistory[0] = p.GetRepetitionHash();
+            return s.IsDraw(p, root);
+        }
+
         static bool Repeats(const Position& position, ZobristHash* history, int ply, int lastNullPly)
         {
             Search search;
@@ -73,6 +233,28 @@ namespace Storm
             return {s.AlphaBetaSearch<false>(&t, frame, 2, -31, -30, true), t.Nodes.load()};
         }
 
+        // Inject one well-formed entry, then go through the real non-PV search
+        // probe (including its depth, window and draw checks), not a copy of it.
+        static std::pair<ValueType, size_t> CachedWindow(Position p, int depth, ValueType beta,
+          int cachedDepth, EntryBound bound, ValueType value, Move exclude = MOVE_NONE)
+        {
+            Search s;
+            s.SetLogging(false);
+            s.m_Limits.Infinite = true;
+            s.GetTranspositionTable().SetSize(1024 * 1024);
+            s.InitTimeManagement(p);
+            s.CreateAndInitializeThreads(p, 1);
+            auto& t = s.m_Threads.front();
+            auto* frame = t.Stack + Search::Thread::StackOffset;
+            frame->SkipMove = exclude;
+            const auto hash = p.GetTranspositionHash();
+            bool hit = false;
+            auto* slot = s.GetTranspositionTable().GetEntry(hash, hit);
+            slot->Update(hash, GetLegalMoves(p).front(), cachedDepth, bound, value, Evaluate(p));
+            const auto score = s.AlphaBetaSearch<false>(&t, frame, depth, beta - 1, beta, true);
+            return {score, t.Nodes.load()};
+        }
+
         static std::vector<int> ActualMultiPvDepths(Position p, int depth)
         {
             Search search;
@@ -131,6 +313,93 @@ namespace Test
         return moves;
     }
 
+
+    TEST_CASE("Cached quiet cutoffs reward or penalise the move and capture cutoffs leave it alone", "[SearchHistory]")
+    {
+        Init();
+        const auto p = CreatePositionFromFEN("7k/1P6/8/4p3/3P4/8/8/4K3 w - - 0 1");
+        const Move quiet = CreateMove(d4,d5), capture = CreateMove(d4,e5);
+        TerminalSearchTestAccess::CheckCachedHistory(p, quiet, BOUND_LOWER, GetHistoryValue(3));
+        TerminalSearchTestAccess::CheckCachedHistory(p, quiet, BOUND_UPPER, -GetHistoryValue(3));
+        TerminalSearchTestAccess::CheckCachedHistory(p, quiet, BOUND_EXACT, 0);
+        TerminalSearchTestAccess::CheckCachedHistory(p, capture, BOUND_LOWER, 0);
+    }
+
+    // Opt in with [history-cutoff-diagnostic] until the cached-path eligibility is fixed.
+    TEST_CASE("Cached cutoffs do not teach a promotion or a missing move as quiet history",
+              "[.][history-cutoff-diagnostic]")
+    {
+        Init();
+        const auto p = CreatePositionFromFEN("7k/1P6/8/4p3/3P4/8/8/4K3 w - - 0 1");
+        SECTION("noncapturing promotion, lower bound")
+        {
+            TerminalSearchTestAccess::CheckCachedHistory(p, CreateMove(b7,b8,PIECE_QUEEN), BOUND_LOWER, 0);
+        }
+        SECTION("move-less upper bound with empty a1")
+        {
+            TerminalSearchTestAccess::CheckCachedHistory(p, MOVE_NONE, BOUND_UPPER, 0);
+        }
+    }
+
+    TEST_CASE("A neutral continuation allows all three legal king evasions", "[SearchHistory]")
+    {
+        Init();
+        CHECK(TerminalSearchTestAccess::EvasionsSearched(0) == 3);
+    }
+
+    // Desired policy; the current CMH gate skips the third legal king evasion.
+    // No claim that this happens in any particular match or costs Elo.
+    TEST_CASE("One negative continuation should not eliminate a legal PV evasion",
+              "[.][history-evasion-diagnostic]")
+    {
+        Init();
+        CHECK(TerminalSearchTestAccess::EvasionsSearched(-1) == 3);
+    }
+
+    TEST_CASE("A searched quiet cutoff penalises only earlier searched quiets", "[SearchHistory]")
+    {
+        Init();
+        TerminalSearchTestAccess::CheckSearchedQuietCutoff();
+    }
+
+    TEST_CASE("Killers rotate; move histories persist within one worker until new game", "[SearchHistory]")
+    {
+        Init();
+        TerminalSearchTestAccess::CheckHistoryLifecycle();
+    }
+
+    TEST_CASE("Played repetitions respect lost castling rights and undoing the supplied history", "[SearchHistory]")
+    {
+        Init();
+        Search s;
+        Position p = CreatePositionFromFEN("4k1n1/8/8/8/8/8/8/4K2R w K - 0 1");
+        const auto initial = p.GetRepetitionHash();
+        std::vector<std::pair<Move,UndoInfo>> played;
+        for (int lap = 1; lap <= 3; ++lap)
+        {
+            for (const char* text : {"h1h2","g8f6","h2h1","f6g8"})
+            {
+                const Move m = UCI::CreateMoveFromString(p,text);
+                REQUIRE(p.IsPseudoLegal(m));
+                REQUIRE(p.IsLegal(m));
+                s.PushPosition(p.GetRepetitionHash());
+                UndoInfo undo{};
+                p.ApplyMove(m,&undo);
+                played.emplace_back(m,undo);
+            }
+            REQUIRE(p.GetRepetitionHash() != initial);
+            CHECK(TerminalSearchTestAccess::PlayedDraw(s,p) == (lap == 3));
+        }
+        for (int i = 0; i < 4; ++i)
+        {
+            p.UndoMove(played.back().first,played.back().second);
+            s.PopPosition();
+            played.pop_back();
+        }
+        CHECK_FALSE(TerminalSearchTestAccess::PlayedDraw(s,p));
+        s.ClearPositionHistory();
+        CHECK_FALSE(TerminalSearchTestAccess::PlayedDraw(s,p));
+    }
     TEST_CASE("The extension allowance bounds full search, not subsequent exchanges", "[search][extensions]")
     {
         Init();
@@ -260,9 +529,9 @@ namespace Test
     TEST_CASE("TT retains the exact stand-pat score even after several promotions", "[ExactStaticTT]")
     {
         Init();
-        // A legal-material position after two promotions. Both sides still have legal moves.
-        for (const auto* fen : {"7k/8/8/8/8/8/PPPPPP2/KQQQRRBN w - - 0 1",
-                                "7k/8/8/8/8/8/PPPPPP2/KQQQRRBN b - - 0 1",
+        // Legal-material positions with three/four promoted queens. Both sides still have legal moves.
+        for (const auto* fen : {"7k/8/8/8/8/8/PPPPP3/KQQQQRBN w - - 0 1",
+                                "7k/8/8/8/8/8/PPPPP3/KQQQQRBN b - - 0 1",
                                 "7k/8/8/8/8/8/PPPP4/KQQQQQBN w - - 0 1",
                                 "7k/8/8/8/8/8/PPPP4/KQQQQQBN b - - 0 1"})
         {
@@ -427,5 +696,59 @@ namespace Test
         const auto escape = CreatePositionFromFEN("kn5R/pn6/2B5/p7/p7/p7/p7/K7 b - - 1 1");
         REQUIRE_FALSE(GetLegalMoves(escape).empty());
         CHECK(TerminalSearchTestAccess::SearchWindow(escape, 1, -400).first == Evaluate(escape));
+    }
+}
+
+namespace Test
+{
+    TEST_CASE("TT probes honor bound direction, equality and depth in full and quiescence search", "[Transposition][TTProbe]")
+    {
+        Init();
+        const auto p = CreateStartingPosition();
+        // These deliberately distinctive synthetic scores are not evaluations
+        // of the starting position. The quiet start also has no qsearch captures.
+        constexpr ValueType beta = 1800;
+        for (int depth : {0, 1})
+        {
+            struct Example { EntryBound bound; ValueType score; int storedDepth; bool cutoff; };
+            const Example rows[] = {
+                {BOUND_EXACT, 777, depth, true},
+                {BOUND_LOWER, beta, depth, true}, {BOUND_LOWER, beta - 1, depth, false},
+                {BOUND_UPPER, beta - 1, depth, true}, {BOUND_UPPER, beta, depth, false},
+                {BOUND_EXACT, 777, depth - 1, false},
+                {BOUND_EXACT, 777, depth + 1, true}
+            };
+            for (const auto& row : rows)
+            {
+                CAPTURE(depth, int(row.bound), int(row.score), row.storedDepth);
+                const auto result = TerminalSearchTestAccess::CachedWindow(p, depth, beta,
+                  row.storedDepth, row.bound, row.score);
+                if (row.cutoff)
+                {
+                    CHECK(result.first == row.score);
+                    CHECK(result.second == 0);
+                }
+                else
+                {
+                    CHECK(result.first != row.score);
+                    if (depth > 0) CHECK(result.second > 0);
+                }
+            }
+        }
+    }
+
+    TEST_CASE("Ordinary TT exact scores cannot decide excluded-move searches or a rule-50 draw", "[Transposition][TTProbe]")
+    {
+        Init();
+        auto p = CreateStartingPosition();
+        const auto exclude = CreateMove(g1, f3);
+        REQUIRE(p.IsLegal(exclude));
+        REQUIRE(TerminalSearchTestAccess::CachedWindow(p, 1, 1800, 8, BOUND_EXACT, 777).first == 777);
+        const auto restricted = TerminalSearchTestAccess::CachedWindow(p, 1, 1800, 8, BOUND_EXACT, 777, exclude);
+        CHECK(restricted.first != 777);
+        CHECK(restricted.second > 0);
+        auto drawn = CreatePositionFromFEN("4k2r/8/8/8/8/8/8/R3K3 w - - 100 80");
+        for (int depth : {0, 1})
+            CHECK(TerminalSearchTestAccess::CachedWindow(drawn, depth, 1800, 8, BOUND_EXACT, 777).first == VALUE_DRAW);
     }
 }
