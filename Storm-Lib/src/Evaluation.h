@@ -90,10 +90,16 @@ namespace Storm
 
     public:
         template<Color C, GameStage S>
+        inline int GetRawTotal() const
+        {
+            return Material[C][S] + Pawns[C][S] + Knights[C][S] + Bishops[C][S] + Rooks[C][S] + Queens[C][S] +
+                             KingSafety[C][S] + Space[C][S];
+        }
+
+        template<Color C, GameStage S>
         inline int GetTotal() const
         {
-            int eval = Material[C][S] + Pawns[C][S] + Knights[C][S] + Bishops[C][S] + Rooks[C][S] + Queens[C][S] +
-                             KingSafety[C][S] + Space[C][S];
+            int eval = GetRawTotal<C, S>();
             if constexpr (S == ENDGAME)
             {
                 eval += SignOf(eval) * std::max<int>(Initiative, -std::abs(eval));

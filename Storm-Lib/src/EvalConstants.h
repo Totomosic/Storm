@@ -1,6 +1,14 @@
 #pragma once
 #include "Types.h"
 #include "Bitboard.h"
+// Experimental branch default: the exact header used in the frozen match.
+// An explicit tuner header still overrides this default.
+#ifndef STORM_TEXEL_WEIGHTS_HEADER
+#define STORM_TEXEL_WEIGHTS_HEADER "TexelFrozenWeights.h"
+#endif
+#if defined(STORM_TEXEL_TRACE) || defined(STORM_TEXEL_WEIGHTS_HEADER)
+#include "TexelLayout.h"
+#endif
 
 #ifdef SWIG
 #define STORM_API
@@ -303,7 +311,12 @@ namespace Storm
     template<Color C, Piece P, GameStage S>
     constexpr ValueType GetPieceSquareValue(SquareIndex square)
     {
-        return PieceSquareTables[S][P - PIECE_START][RelativeSquare<OtherColor(C)>(square)];
+        const SquareIndex index = RelativeSquare<OtherColor(C)>(square);
+#ifdef STORM_TEXEL_WEIGHTS_HEADER
+        return TexelCandidate::Weights[Texel::PsqtId(S, P - PIECE_START, index)];
+#else
+        return PieceSquareTables[S][P - PIECE_START][index];
+#endif
     }
 
     // =======================================================================================================================================================================================
@@ -332,7 +345,11 @@ namespace Storm
     constexpr ValueType GetMobilityBonus(int reachableSquares)
     {
         static_assert(P != PIECE_PAWN && P != PIECE_KING);
+#ifdef STORM_TEXEL_WEIGHTS_HEADER
+        return TexelCandidate::Weights[Texel::MobilityId(S, P - PIECE_KNIGHT, reachableSquares)];
+#else
         return MobilityWeights[P - PIECE_START][S] * (reachableSquares - MobilityOffsets[P - PIECE_START]);
+#endif
     }
 
     constexpr ValueType OutpostBonus[2] = {
@@ -385,7 +402,20 @@ namespace Storm
     extern BitBoard PassedPawnMasks[COLOR_MAX][SQUARE_MAX];
     extern BitBoard SupportedPawnMasks[COLOR_MAX][SQUARE_MAX];
     constexpr ValueType SupportedPassedPawn[GAME_STAGE_MAX] = {35, 70};
-    constexpr ValueType DoubledPawnPenalty[GAME_STAGE_MAX] = {8, 24};
+    // Signed contributions; support counts relative ranks of supported non-passers.
+#ifdef STORM_TEXEL_WEIGHTS_HEADER
+    constexpr ValueType IsolatedPawnValue[] = {TexelCandidate::Weights[Texel::PawnId(MIDGAME, Texel::Isolated)],
+                                               TexelCandidate::Weights[Texel::PawnId(ENDGAME, Texel::Isolated)]};
+    constexpr ValueType DoubledPawnValue[] = {TexelCandidate::Weights[Texel::PawnId(MIDGAME, Texel::Doubled)],
+                                              TexelCandidate::Weights[Texel::PawnId(ENDGAME, Texel::Doubled)]};
+    constexpr ValueType SupportedNonpasserValue[] = {TexelCandidate::Weights[Texel::PawnId(MIDGAME, Texel::SupportedNonpasser)],
+                                                     TexelCandidate::Weights[Texel::PawnId(ENDGAME, Texel::SupportedNonpasser)]};
+#else
+    constexpr ValueType IsolatedPawnValue[] = {-12, -15};
+    constexpr ValueType DoubledPawnValue[] = {-8, -24};
+    constexpr ValueType SupportedNonpasserValue[] = {2, 3};
+#endif
+    constexpr ValueType DoubledPawnPenalty[GAME_STAGE_MAX] = {-DoubledPawnValue[MIDGAME], -DoubledPawnValue[ENDGAME]};
 
     constexpr ValueType ThreatByProtectedPawn[GAME_STAGE_MAX] = {55, 45};
     constexpr ValueType ThreatByProtectedPushedPawn[GAME_STAGE_MAX] = {14, 13};
