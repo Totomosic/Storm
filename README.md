@@ -70,6 +70,39 @@ actual best move from the last exact PV, whose score is from White's viewpoint.
 Forced and unrestricted searches explore different trees; a favorable forced
 score does not mean Storm selected that move, or establish a strength gain.
 
+### Arena false-perpetual regression (optional, requires python-chess)
+
+`Storm-Test/fixtures/arena-false-perpetual.pgn` is the original annotated
+60+2 game: tuned V2 (White) lost to pre-tuning Storm. Keep this as a known
+diagnostic, **not** a held-out strength test, training label, or Elo claim.
+From the repository root:
+
+```sh
+python3 Storm-Test/replay_pgn_tests.py  # fixture legality + exact roots, no engine required
+python3 Storm-Test/arena_false_perpetual.py /path/to/Storm-Cli --require-quality
+```
+
+Five independent, unrestricted searches replay the full history, each in a new
+UCI process with 1 thread, 32 MiB hash (if supported) and 1,200,000 nodes.
+JSON reports the actual best move, last exact PV/White-relative score, and each
+target. Report-only is the default; `--require-quality` exits 1 if any target is
+missed. These known weaknesses are not default CI failures.
+
+* **28.White:** avoid the played Bxh6?; after **28...gxh6 29.Qxh6 Rxe5!
+  30.dxe5 Bxe5**, recognize that Black has the advantage (target at the 28.Black
+  root, immediately after Bxh6: White ≤ −75 cp). SF19 in the original 1.2M-node
+  review scored 28.Bc2 at −8 cp, versus −147 cp after Bxh6.
+* **32.Black:** after Qg5+ Kf8 Qh6+, do not opt into the repeatable checks with
+  ...Kg8. The game showed ...Ke7! was a legal escape. The test allows alternatives.
+* **36.White:** avoid Qh7?; after it, recognize a decisive Black advantage
+  (White ≤ −200 cp). SF19's original review preferred Bb1 (−312 cp), versus
+  −514 cp after Qh7; ...Qb7 supports the b-pawn's advance.
+
+The margins ask for the right direction, not SF's precise score or only one
+acceptable winning move. Original SF19 values used its default hash; these
+are reference observations, not exact-output requirements. Fixed-work replay
+need not choose the same move as the live-clock game.
+
 ## Building SWIG:
 On linux, must use the ```config=distshared``` when building.
 1. Install SWIG
