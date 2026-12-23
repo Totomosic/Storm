@@ -127,13 +127,20 @@ namespace Storm
         const BitBoard passers = ownPawns & ~doubled & ~PawnSpan<Enemy>(enemyStoppers);
         const int isolated = Popcount(ownPawns & ~adjacentFiles);
         const int extra = Popcount(doubled);
-        ValueType mg = -12 * isolated - extra * DoubledPawnPenalty[MIDGAME];
-        ValueType eg = -15 * isolated - extra * DoubledPawnPenalty[ENDGAME];
+#ifdef STORM_TEXEL_TRACE
+        Texel::AddPair(Texel::PawnId(MIDGAME, Texel::Isolated), C, isolated);
+        Texel::AddPair(Texel::PawnId(MIDGAME, Texel::Doubled), C, extra);
+#endif
+        ValueType mg = IsolatedPawnValue[MIDGAME] * isolated + DoubledPawnValue[MIDGAME] * extra;
+        ValueType eg = IsolatedPawnValue[ENDGAME] * isolated + DoubledPawnValue[ENDGAME] * extra;
 
         BitBoard pawns = ownPawns;
         while (pawns)
         {
             SquareIndex square = PopLeastSignificantBit(pawns);
+#ifdef STORM_TEXEL_TRACE
+            Texel::AddPair(Texel::PsqtId(MIDGAME, PIECE_PAWN - PIECE_START, RelativeSquare<OtherColor(C)>(square)), C);
+#endif
             mg += GetPieceSquareValue<C, PIECE_PAWN, MIDGAME>(square);
             eg += GetPieceSquareValue<C, PIECE_PAWN, ENDGAME>(square);
 
@@ -142,8 +149,11 @@ namespace Storm
             const bool supported = bool(supporters & square);
             if (!(passers & square) && supported)
             {
-                mg += 2 * int(relativeRank);
-                eg += 3 * int(relativeRank);
+#ifdef STORM_TEXEL_TRACE
+                Texel::AddPair(Texel::PawnId(MIDGAME, Texel::SupportedNonpasser), C, int(relativeRank));
+#endif
+                mg += SupportedNonpasserValue[MIDGAME] * int(relativeRank);
+                eg += SupportedNonpasserValue[ENDGAME] * int(relativeRank);
             }
         }
         return {passers, mg, eg};
@@ -158,7 +168,10 @@ namespace Storm
         const BitBoard black = position.GetPieces(COLOR_BLACK, PIECE_PAWN);
         const uint64_t h = (uint64_t(white) ^ (uint64_t(black) * 0x9e3779b97f4a7c15ULL)) * 0xc6a4a7935bd1e995ULL;
         auto& e = cache[h >> 55];
+#ifndef STORM_TEXEL_TRACE
         if (e.White != white || e.Black != black)
+#endif
+        // A trace must record activations even when another row had identical pawns.
         {
             e.White = white;
             e.Black = black;
@@ -297,6 +310,9 @@ namespace Storm
         {
             result.Stage -= GameStageWeights[P - PIECE_START];
             SquareIndex square = PopLeastSignificantBit(pieces);
+#ifdef STORM_TEXEL_TRACE
+            Texel::AddPair(Texel::PsqtId(MIDGAME, P - PIECE_START, RelativeSquare<OtherColor(C)>(square)), C);
+#endif
             mg += GetPieceSquareValue<C, P, MIDGAME>(square);
             eg += GetPieceSquareValue<C, P, ENDGAME>(square);
 
@@ -316,6 +332,9 @@ namespace Storm
             attacks &= data.MobilityArea[C];
 
             int reachableSquares = Popcount(attacks);
+#ifdef STORM_TEXEL_TRACE
+            Texel::AddPair(Texel::MobilityId(MIDGAME, P - PIECE_KNIGHT, reachableSquares), C);
+#endif
             mg += GetMobilityBonus<P, MIDGAME>(reachableSquares);
             eg += GetMobilityBonus<P, ENDGAME>(reachableSquares);
 
@@ -517,6 +536,9 @@ namespace Storm
 
         mg += PawnShelter<C>(position, kingSquare, structure);
 
+#ifdef STORM_TEXEL_TRACE
+        Texel::AddPair(Texel::PsqtId(MIDGAME, PIECE_KING - PIECE_START, RelativeSquare<OtherColor(C)>(kingSquare)), C);
+#endif
         mg += GetPieceSquareValue<C, PIECE_KING, MIDGAME>(kingSquare);
         eg += GetPieceSquareValue<C, PIECE_KING, ENDGAME>(kingSquare);
 
@@ -612,6 +634,9 @@ namespace Storm
 #endif
     EvaluationResult EvaluateDetailed(const Position& position)
     {
+#ifdef STORM_TEXEL_TRACE
+        Texel::Current = {};
+#endif
         EvaluationResult result;
         result.Stage = GameStageMax;
         const BitBoard allPawns = position.GetPieces(PIECE_PAWN);
@@ -733,8 +758,21 @@ namespace Storm
 
     ValueType Evaluate(const Position& position)
     {
-        const int eval = ScaleClassicalScore(EvaluateDetailed(position).Result(position.ColorToMove));
+        const auto detailed = EvaluateDetailed(position);
+        const int eval = ScaleClassicalScore(detailed.Result(position.ColorToMove));
         const int timeScale = 100 - std::clamp(position.HalfTurnsSinceCaptureOrPush, 0, 100);
+#ifdef STORM_TEXEL_TRACE
+        auto& trace = Texel::Current;
+        trace.totals[0] = detailed.GetRawTotal<COLOR_WHITE, MIDGAME>();
+        trace.totals[1] = detailed.GetRawTotal<COLOR_WHITE, ENDGAME>();
+        trace.totals[2] = detailed.GetRawTotal<COLOR_BLACK, MIDGAME>();
+        trace.totals[3] = detailed.GetRawTotal<COLOR_BLACK, ENDGAME>();
+        trace.stage = detailed.Stage;
+        trace.initiative = detailed.Initiative;
+        trace.timeScale = timeScale;
+        trace.limit = MateIn(MAX_PLY) - 1;
+        trace.forcedDraw = detailed.IsKpkDraw || detailed.IsWrongBishopDraw;
+#endif
         return BoundedStaticScore(eval * timeScale / 100);
     }
 
