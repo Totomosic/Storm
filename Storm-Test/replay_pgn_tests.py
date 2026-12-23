@@ -82,6 +82,45 @@ class ReplayTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly one"):
             replay_pgn.read_root(self.path, "21b")
 
+    def test_arena_false_perpetual_fixture(self):
+        import arena_false_perpetual as case
+
+        roots = dict(case.roots())  # Validates five exact FENs and played moves.
+        self.assertEqual(set(roots), {"28w", "28b", "32b", "36w", "36b"})
+        self.assertEqual(len(roots["28w"].move_stack), 54)
+        self.assertIn(roots["28w"].parse_san("Bc2"), roots["28w"].legal_moves)
+        self.assertIn(roots["36w"].parse_san("Bb1"), roots["36w"].legal_moves)
+        board = roots["32b"].copy()
+        self.assertTrue(board.is_check())
+        board.push_san("Ke7")
+        self.assertFalse(board.is_check())
+        self.assertFalse(board.can_claim_threefold_repetition())
+        with case.PGN.open(encoding="utf-8") as f:
+            game = chess.pgn.read_game(f)
+        self.assertEqual(game.headers["Result"], "0-1")
+        final = game.end().board()
+        self.assertEqual(len(final.move_stack), 168)
+        self.assertTrue(final.is_checkmate())
+        self.assertEqual(final.result(), "0-1")
+
+    def test_arena_quality_gate_uses_white_pov_and_real_move(self):
+        import arena_false_perpetual as case
+
+        def row(move, cp=None, mate=None):
+            return dict(bestmove=move, last_exact=dict(white_cp=cp, white_mate=mate))
+
+        rows = {k: row(m, cp) for k, m, cp in (
+            ("28w", "Bc2", -8), ("28b", "gxh6", -75), ("32b", "Ke7", -200),
+            ("36w", "Bb1", -312), ("36b", "Qb7", -200))}
+        self.assertTrue(all(case.checks(rows).values()))
+        rows.update({"28w": row("Bxh6", 0), "28b": row("gxh6", -74),
+                     "32b": row("Kg8", 0), "36w": row("Qh7", -53),
+                     "36b": row("Qb7", mate=3)})
+        self.assertFalse(any(case.checks(rows).values()))
+        self.assertTrue(case.black_advantage(row("Qb7", mate=-3), 200))
+        with self.assertRaisesRegex(ValueError, "no exact score"):
+            case.black_advantage({"last_exact": None}, 75)
+
 
 if __name__ == "__main__":
     unittest.main()
