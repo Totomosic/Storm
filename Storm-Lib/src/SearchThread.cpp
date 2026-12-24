@@ -668,6 +668,15 @@ namespace Storm
             const bool isPromotion = GetMoveType(move) == PROMOTION;
             const bool isCaptureOrPromotion = isCapture || isPromotion;
 
+            // At shallow non-PV nodes, spend the remaining budget on promising
+            // moves instead of the long tail of quiets. Keep tactical moves,
+            // evasions and pawn-only zugzwangs out of this pruning rule.
+            if (!IsPvNode && !inCheck && depth <= 5 && !isCaptureOrPromotion && !givesCheck &&
+                !IsMateScore(bestValue) && position.GetNonPawnMaterial(position.ColorToMove) > 0 &&
+                moveIndex >= (3 + depth * depth) / (improving ? 1 : 2) &&
+                move != stack->Killers[0] && move != stack->Killers[1])
+                continue;
+
             // Shallow depth pruning
             if (!IsRoot && position.GetNonPawnMaterial(position.ColorToMove) > 0 && !IsMateScore(bestValue))
             {
@@ -679,15 +688,6 @@ namespace Storm
                 else if (!position.SeeGE(move, -PawnValueMg * depth))
                     continue;
             }
-
-            // At shallow non-PV nodes, spend the remaining budget on promising
-            // moves instead of the long tail of quiets. Keep tactical moves,
-            // evasions and pawn-only zugzwangs out of this pruning rule.
-            if (!IsPvNode && !inCheck && depth <= 5 && !isCaptureOrPromotion && !givesCheck &&
-                !IsMateScore(bestValue) && position.GetNonPawnMaterial(position.ColorToMove) > 0 &&
-                moveIndex >= (3 + depth * depth) / (improving ? 1 : 2) &&
-                move != stack->Killers[0] && move != stack->Killers[1])
-                continue;
 
             // CMH Pruning
             if (!IsRoot && moveIndex > FirstMoveIndex && depth <= CmhPruneDepth)
