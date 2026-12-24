@@ -508,13 +508,50 @@ class UciRegressions(unittest.TestCase):
                 self.assertIn(" score cp 0 ", score)
                 self.assertEqual(lines[-1], "bestmove " + move)
 
+    def terminal_work(self, lines):
+        # No stale fields from the previous root report and no duplicate final frame.
+        terminal = [line for line in lines if line.startswith("info nodes ")]
+        self.assertEqual(terminal, [lines[-2]], lines)
+        self.assertTrue(lines[-1].startswith("bestmove "), lines)
+        parts = terminal[0].split()
+        self.assertEqual(len(parts), 7)
+        self.assertEqual(parts[0], "info")
+        self.assertEqual(parts[1::2], ["nodes", "time", "nps"])
+        nodes, ms, nps = map(int, parts[2::2])
+        self.assertGreaterEqual(ms, 0)
+        self.assertGreaterEqual(nodes, 0)
+        self.assertEqual(nps, (nodes * 1000 // ms) if ms else 0)
+        for line in lines:
+            if line.startswith("info depth ") and " pv " in line:
+                fields = line.split()
+                self.assertGreaterEqual(nodes, int(fields[fields.index("nodes") + 1]))
+                self.assertGreaterEqual(ms, int(fields[fields.index("time") + 1]))
+        return nodes, ms
+
+    def test_final_work_covers_timed_search_and_early_terminal(self):
+        nodes, ms = self.terminal_work(self.search("position startpos", "go movetime 60"))
+        self.assertGreater(nodes, 0)
+        self.assertGreater(ms, 0)
+        # Already checkmated: no work must leak from a preceding search.
+        for limit in ("nodes 100000", "movetime 60"):
+            rows = self.search("position fen 7k/6Q1/6K1/8/8/8/8/8 b - - 0 1", "go " + limit)
+            self.assertEqual(self.terminal_work(rows)[0], 0)
+            self.assertEqual(rows[-1], "bestmove 0000")
+        # Mate in one: report actual work rather than the nominal node budget.
+        rows = self.search("position fen 7k/8/5KQ1/8/8/8/8/8 w - - 0 1",
+                           "go nodes 100000 searchmoves g6g7")
+        nodes, _ = self.terminal_work(rows)
+        self.assertGreater(nodes, 0)
+        self.assertLess(nodes, 100000)
+        self.assertTrue(rows[-1].startswith("bestmove g6g7"), rows)
+
     def test_nodes_respect_shared_limit(self):
         for threads in (1, 2):
             self.engine.send(f"setoption name Threads value {threads}")
             for count in (1, 17, 2050):
                 with self.subTest(threads=threads, count=count):
                     lines = self.search("ucinewgame", "position startpos", f"go nodes {count}")
-                    self.assertIn(f"info nodes {count}", lines)
+                    self.assertEqual(self.terminal_work(lines)[0], count)
                     self.assertRegex(lines[-1], r"^bestmove [a-h][1-8]")
 
 
@@ -530,7 +567,7 @@ class UciRegressions(unittest.TestCase):
         ):
             with self.subTest(command=command):
                 lines = self.search("position startpos", command)
-                self.assertIn("info nodes 256", lines)
+                self.assertEqual(self.terminal_work(lines)[0], 256)
                 allowed = {"a2a3", "h2h4"} if "h2h4" in command else {"a2a3"}
                 roots = {line.split(" pv ", 1)[1].split()[0] for line in lines if " pv " in line}
                 roots.add(lines[-1].split()[1])
@@ -592,7 +629,7 @@ class UciRegressions(unittest.TestCase):
         )
         lines = self.engine.read_through("readyok")
         self.assertEqual(lines.count("info string Invalid Hash size"), 4)
-        self.assertIn("info nodes 17", self.search("go nodes 17"))
+        self.assertEqual(self.terminal_work(self.search("go nodes 17"))[0], 17)
 
 
 if __name__ == "__main__":
