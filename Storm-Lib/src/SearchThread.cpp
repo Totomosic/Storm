@@ -122,10 +122,16 @@ namespace Storm
         const int maximumDepth = limits.Depth > 0 && !limits.Infinite ? std::min(limits.Depth, MAX_PLY) : MAX_PLY;
         auto result = BeginSearch(pos, maximumDepth, callback);
         m_Cancelled = nullptr;
-        if (m_EnableLogging && !limits.Infinite && limits.Nodes > 0)
+        if (m_EnableLogging && !limits.Infinite &&
+            (limits.Nodes > 0 || limits.Milliseconds >= 0 || limits.WhiteTime >= 0 || limits.BlackTime >= 0))
         {
+            // The final iteration can be incomplete. Report one matched work/time sample
+            // after all search threads have stopped, without replacing the last completed PV.
+            const auto nodes = GetTotalNodes();
+            const auto elapsed = m_TimeManager.TotalElapsedMs();
+            const auto nps = elapsed ? uint64_t(nodes) * 1000 / elapsed : 0;
             std::lock_guard<std::mutex> lock(UciOutputMutex);
-            std::cout << "info nodes " << GetTotalNodes() << std::endl;
+            std::cout << "info nodes " << nodes << " time " << elapsed << " nps " << nps << std::endl;
         }
         return result;
     }
